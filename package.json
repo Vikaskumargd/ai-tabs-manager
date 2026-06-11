@@ -7,7 +7,18 @@
     }
   },
   "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "dependencies": {
-    "ai": "^6.0.199"
+    "ai": "^6.0.199",
+    "@ai-sdk/openai-compatible": "^2.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "vitest": "^2.1.0"
   }
 }
