@@ -1,6 +1,14 @@
 // Popup logic. Reads/writes through the service worker via chrome.runtime.sendMessage.
 
-const send = (msg) => new Promise((resolve) => chrome.runtime.sendMessage(msg, resolve));
+const send = (msg) => new Promise((resolve) => {
+  chrome.runtime.sendMessage(msg, (response) => {
+    if (chrome.runtime.lastError || !response) {
+      resolve({ ok: false, error: chrome.runtime.lastError?.message || 'No response from service worker' });
+    } else {
+      resolve(response);
+    }
+  });
+});
 
 const els = {
   tabs: document.querySelectorAll('.tab'),
@@ -131,7 +139,7 @@ async function refreshHistory() {
       const ul = document.createElement('ul');
       for (const c of s.closedTabs) {
         const cli = document.createElement('li');
-        cli.innerHTML = `<div>${escapeHtml(c.title || '(no title)')}</div><div class="muted">${escapeHtml(c.url)}</div><div class="muted">[${c.source}] ${escapeHtml(c.reason)}</div>`;
+        cli.innerHTML = `<div>${escapeHtml(c.title || '(no title)')}</div><div class="muted">${escapeHtml(c.url)}</div><div class="muted">[${escapeHtml(c.source)}] ${escapeHtml(c.reason)}</div>`;
         ul.appendChild(cli);
       }
       det.appendChild(ul);
