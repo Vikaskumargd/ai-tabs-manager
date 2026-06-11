@@ -48,7 +48,7 @@ function buildPrompt(activeTab, inactiveTabs) {
   return [
     'You help decide which inactive browser tabs to close.',
     'Compare each inactive tab to the active tab context. Prefer to KEEP tabs related to the current task, research, or project. Prefer to CLOSE old distractions or clearly unrelated tabs. Use inactivity age as an additional signal.',
-    'Return decisions ONLY for tabs that should be closed. Do not include tabs to keep.',
+    'Return decisions ONLY for tabs that should be closed. Do not include tabs to keep. Provide the results as a JSON object with a "decisions" array, where each item has the tabId and a brief reason for closing.',
     activePart,
     'Inactive candidates:',
     list,
