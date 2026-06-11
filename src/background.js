@@ -1,0 +1,144 @@
+// Service worker: registers listeners synchronously, then orchestrates
+// cleanup and tab-activity updates. No state lives in this file.
+
+import * as storage from './storage.js';
+import * as tabState from './tab-state.js';
+import * as ai from './ai-client.js';
+import * as cleanup from './cleanup-engine.js';
+import * as notif from './notifications.js';
+
+const ALARM_CLEANUP = 'aitm-cleanup';
+const ALARM_BADGE_CLEAR = 'aitm-badge-clear';
+const BADGE_CLEAR_DELAY_MIN = 1;
+
+// ---- One-time setup ----
+chrome.runtime.onInstalled.addListener(async () => {
+  await storage.getSettings(); // ensures defaults exist
+  await chrome.alarms.create(ALARM_CLEANUP, { periodInMinutes: 15 });
+  await ensureContextMenu();
+  await scheduleCleanupAlarm();
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  await scheduleCleanupAlarm();
+});
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'aitm-keep' && tab?.url) {
+    let host = '';
+    try { host = new URL(tab.url).hostname; } catch { /* ignore */ }
+    if (!host) return;
+    const settings = await storage.getSettings();
+    if (!settings.whitelistHosts.includes(host)) {
+      settings.whitelistHosts.push(host);
+      await storage.saveSettings({ whitelistHosts: settings.whitelistHosts });
+      await notif.notifyWhitelisted(host);
+    }
+  }
+});
+
+chrome.commands.onCommand.addListener(async (command) => {
+  if (command === 'manual-cleanup') await runAndReport('manual');
+});
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === ALARM_CLEANUP) {
+    const settings = await storage.getSettings();
+    if (settings.autoCleanup) await runAndReport('alarm');
+  } else if (alarm.name === ALARM_BADGE_CLEAR) {
+    await notif.clearBadge();
+  }
+});
+
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  await tabState.recordActivity(tabId);
+});
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (changeInfo.title != null || changeInfo.url != null || changeInfo.status === 'complete') {
+    await tabState.refreshMetadata({ id: tabId, title: tab.title, url: tab.active ? tab.url : (changeInfo.url ?? tab.url) });
+  }
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const all = await storage.getAllTabActivity();
+  delete all[tabId];
+  await chrome.storage.local.set({ tabActivity: all });
+});
+
+// ---- Popup messages ----
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    try {
+      switch (message?.type) {
+        case 'get-status': {
+          const settings = await storage.getSettings();
+          const history  = await storage.getAllSessions();
+          return sendResponse({ ok: true, settings, history });
+        }
+        case 'save-settings': {
+          const merged = await storage.saveSettings(message.payload);
+          await scheduleCleanupAlarm();
+          return sendResponse({ ok: true, settings: merged });
+        }
+        case 'refresh-models': {
+          try {
+            const list = await ai.fetchModelCatalog(message.apiKey);
+            await storage.setModelCatalog({ models: list, fetchedAt: Date.now() });
+            return sendResponse({ ok: true, models: list });
+          } catch (err) {
+            return sendResponse({ ok: false, error: String(err?.message ?? err) });
+          }
+        }
+        case 'run-manual-cleanup': {
+          const result = await runAndReport('manual');
+          return sendResponse({ ok: true, result });
+        }
+        case 'clear-history': {
+          await storage.clearHistory();
+          return sendResponse({ ok: true });
+        }
+        default:
+          return sendResponse({ ok: false, error: 'unknown message' });
+      }
+    } catch (err) {
+      console.error('message handler error', err);
+      sendResponse({ ok: false, error: String(err?.message ?? err) });
+    }
+  })();
+  return true; // keep channel open for async sendResponse
+});
+
+// ---- Helpers ----
+async function runAndReport(trigger) {
+  const result = await cleanup.runCleanup({
+    trigger,
+    chrome,
+    storage,
+    ai: { getAIDecisions: ai.getAIDecisions, createProvider: ai.createProvider },
+  });
+  if (result.closedCount > 0) {
+    await notif.notifyClosed(result.closedCount);
+    await notif.setBadgeCount(result.closedCount);
+    await chrome.alarms.create(ALARM_BADGE_CLEAR, { delayInMinutes: BADGE_CLEAR_DELAY_MIN });
+  }
+  return result;
+}
+
+async function scheduleCleanupAlarm() {
+  const settings = await storage.getSettings();
+  const minutes = Math.max(1, Number(settings.checkIntervalMinutes) || 15);
+  await chrome.alarms.clear(ALARM_CLEANUP);
+  await chrome.alarms.create(ALARM_CLEANUP, { periodInMinutes: minutes });
+}
+
+async function ensureContextMenu() {
+  try {
+    await chrome.contextMenus.removeAll();
+  } catch { /* first install: no menus yet */ }
+  chrome.contextMenus.create({
+    id: 'aitm-keep',
+    title: 'Keep this tab (add host to whitelist)',
+    contexts: ['page'],
+  });
+}
