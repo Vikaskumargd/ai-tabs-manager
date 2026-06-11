@@ -14,8 +14,9 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^2.0.0",
     "ai": "^6.0.199",
-    "@ai-sdk/openai-compatible": "^2.0.0"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
