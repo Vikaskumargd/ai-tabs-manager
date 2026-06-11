@@ -52,6 +52,12 @@ export async function setAllTabActivity(activity) {
   await chrome.storage.local.set({ [KEYS.tabActivity]: activity });
 }
 
+export async function removeTabActivity(tabId) {
+  const all = await getAllTabActivity();
+  delete all[tabId];
+  await chrome.storage.local.set({ [KEYS.tabActivity]: all });
+}
+
 export async function pruneTabActivity(activeTabIds) {
   const all = await getAllTabActivity();
   const keep = new Set(activeTabIds.map(String));

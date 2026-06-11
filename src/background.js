@@ -14,7 +14,6 @@ const BADGE_CLEAR_DELAY_MIN = 1;
 // ---- One-time setup ----
 chrome.runtime.onInstalled.addListener(async () => {
   await storage.getSettings(); // ensures defaults exist
-  await chrome.alarms.create(ALARM_CLEANUP, { periodInMinutes: 15 });
   await ensureContextMenu();
   await scheduleCleanupAlarm();
 });
@@ -50,20 +49,18 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
-chrome.tabs.onActivated.addListener(async ({ tabId }) => {
-  await tabState.recordActivity(tabId);
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  tabState.recordActivity(tabId).catch(err => console.warn('recordActivity failed', err));
 });
 
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.title != null || changeInfo.url != null || changeInfo.status === 'complete') {
-    await tabState.refreshMetadata({ id: tabId, title: tab.title, url: tab.active ? tab.url : (changeInfo.url ?? tab.url) });
+    tabState.refreshMetadata({ id: tabId, title: tab.title, url: tab.active ? tab.url : (changeInfo.url ?? tab.url) }).catch(err => console.warn('refreshMetadata failed', err));
   }
 });
 
-chrome.tabs.onRemoved.addListener(async (tabId) => {
-  const all = await storage.getAllTabActivity();
-  delete all[tabId];
-  await chrome.storage.local.set({ tabActivity: all });
+chrome.tabs.onRemoved.addListener((tabId) => {
+  storage.removeTabActivity(tabId).catch(err => console.warn('removeTabActivity failed', err));
 });
 
 // ---- Popup messages ----
@@ -110,19 +107,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // ---- Helpers ----
+let cleanupRunning = false;
 async function runAndReport(trigger) {
-  const result = await cleanup.runCleanup({
-    trigger,
-    chrome,
-    storage,
-    ai: { getAIDecisions: ai.getAIDecisions, createProvider: ai.createProvider },
-  });
-  if (result.closedCount > 0) {
-    await notif.notifyClosed(result.closedCount);
-    await notif.setBadgeCount(result.closedCount);
-    await chrome.alarms.create(ALARM_BADGE_CLEAR, { delayInMinutes: BADGE_CLEAR_DELAY_MIN });
+  if (cleanupRunning) return { closedCount: 0, skipped: true };
+  cleanupRunning = true;
+  try {
+    const result = await cleanup.runCleanup({
+      trigger,
+      chrome,
+      storage,
+      ai: { getAIDecisions: ai.getAIDecisions, createProvider: ai.createProvider },
+    });
+    if (result.closedCount > 0) {
+      await notif.notifyClosed(result.closedCount);
+      await notif.setBadgeCount(result.closedCount);
+      await chrome.alarms.create(ALARM_BADGE_CLEAR, { delayInMinutes: BADGE_CLEAR_DELAY_MIN });
+    }
+    return result;
+  } finally {
+    cleanupRunning = false;
   }
-  return result;
 }
 
 async function scheduleCleanupAlarm() {
