@@ -113,7 +113,8 @@ els.clearHistory.addEventListener('click', async () => {
 });
 
 async function refreshStatus() {
-  const { settings, history } = await send({ type: 'get-status' });
+  const { ok, settings, history } = await send({ type: 'get-status' });
+  if (!ok || !settings) return;
   els.autoStatus.checked = settings.autoCleanup;
   els.nextCheck.textContent = settings.autoCleanup
     ? `Next check in about ${settings.checkIntervalMinutes} minute(s).`
@@ -125,7 +126,8 @@ async function refreshStatus() {
 }
 
 async function refreshHistory() {
-  const { history } = await send({ type: 'get-status' });
+  const { ok, history } = await send({ type: 'get-status' });
+  if (!ok) return;
   els.historyList.innerHTML = '';
   for (const s of history || []) {
     const li = document.createElement('li');

@@ -24,7 +24,6 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
   }
 
   const allTabs = await chrome.tabs.query({});
-  const allWindows = await chrome.windows.getAll({ windowTypes: ['normal'] });
   const lastFocused = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
   const activeWindowId = lastFocused?.id ?? null;
 
@@ -61,15 +60,6 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
     candidates.push({ tab, rec, minutesSince });
   }
 
-  // Build inactive-tab AI input.
-  const inactiveTabsForAI = candidates.map(({ tab, rec, minutesSince }) => ({
-    tabId: tab.id,
-    title: tab.title ?? '',
-    url: tab.url ?? '',
-    hostname: rec.hostname || '',
-    minutesSinceActive: minutesSince,
-  }));
-
   // Blacklist → auto close.
   const blacklist = [];
   const aiEligible = [];
@@ -83,10 +73,7 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
 
   // AI decisions.
   let aiApproved = new Map();
-  let aiTried = false;
-  let aiFailed = false;
   if (aiEligible.length > 0 && settings.apiKey && settings.model) {
-    aiTried = true;
     try {
       const provider = ai.createProvider(settings.apiKey);
       const model = provider(settings.model);
@@ -100,7 +87,6 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
       aiApproved = new Map(decisions.map(d => [d.tabId, d.reason]));
     } catch (err) {
       console.error('AI cleanup failed:', err);
-      aiFailed = true;
     }
   }
 

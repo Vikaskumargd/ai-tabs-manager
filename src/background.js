@@ -107,6 +107,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // ---- Helpers ----
+// Module-level re-entrancy guard for runAndReport. This is the one piece of
+// state in the service worker, intentionally scoped here to prevent concurrent
+// cleanup runs. It survives across service worker suspensions only because
+// the service worker is destroyed and recreated on suspension — losing this
+// flag is acceptable since the run that was suspended will not resume.
 let cleanupRunning = false;
 async function runAndReport(trigger) {
   if (cleanupRunning) return { closedCount: 0, skipped: true };
