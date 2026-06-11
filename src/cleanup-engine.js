@@ -12,7 +12,7 @@ const NORMAL_WINDOW_TYPES = new Set(['normal']);
  * @param {Object} params
  * @param {'alarm'|'manual'} params.trigger
  * @param {Object} params.chrome   chrome.* shim (testable)
- * @param {Object} params.storage  storage module (testable) — unused; kept for API compatibility
+ * @param {Object} params.storage  storage module (testable) — provides settings, activity, appendSession
  * @param {Object} params.ai       { getAIDecisions, createProvider }
  * @returns {Promise<{closedCount:number, closedTabs:Array, activeTab:any, activeWindowId:number|null}>}
  */
@@ -170,7 +170,7 @@ async function seedMissing(allTabs, storage) {
     seeded.push(tab.id);
   }
   if (seeded.length) {
-    await chrome.storage.local.set({ tabActivity: merged });
+    await storage.setAllTabActivity(merged);
   }
   return seeded;
 }

@@ -121,8 +121,7 @@ describe('cleanup-engine.runCleanup', () => {
     const result = await runCleanup({
       trigger: 'alarm', chrome,
       storage: await import('../src/storage.js'),
-      ai: { getAIDecisions: aiGet },
-      createProvider: fakeProvider,
+      ai: { getAIDecisions: aiGet, createProvider: fakeProvider },
     });
     expect(removed).toEqual([2]); // only blacklist closed
     expect(result.closedCount).toBe(1);
