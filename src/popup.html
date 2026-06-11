@@ -1,5 +1,67 @@
 <!doctype html>
-<meta charset="utf-8">
-<title>AI Tab Manager</title>
-<script type="module" src="popup.js"></script>
-<p>loading…</p>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI Tab Manager</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="tabs" role="tablist">
+    <button class="tab" data-tab="settings" role="tab" aria-selected="true">Settings</button>
+    <button class="tab" data-tab="status"   role="tab" aria-selected="false">Status</button>
+    <button class="tab" data-tab="history"  role="tab" aria-selected="false">History</button>
+  </header>
+
+  <main>
+    <section data-panel="settings" class="panel" hidden>
+      <label>Threshold (minutes)
+        <input id="threshold" type="number" min="1" step="1">
+      </label>
+      <label>Check interval (minutes)
+        <input id="interval" type="number" min="1" step="1">
+      </label>
+      <label class="row">
+        <input id="auto" type="checkbox"> Auto-cleanup
+      </label>
+      <label>API key
+        <input id="apiKey" type="password" autocomplete="off">
+      </label>
+      <p class="muted">Provider: opencode.ai</p>
+      <label>Model
+        <select id="model"></select>
+      </label>
+      <div class="row">
+        <button id="refreshModels" class="ghost">Refresh Models</button>
+      </div>
+      <label>Whitelist hosts (one per line)
+        <textarea id="whitelist" rows="4"></textarea>
+      </label>
+      <label>Blacklist hosts (one per line)
+        <textarea id="blacklist" rows="4"></textarea>
+      </label>
+      <div id="settingsStatus" class="muted" aria-live="polite"></div>
+      <button id="save" class="primary">Save</button>
+    </section>
+
+    <section data-panel="status" class="panel" hidden>
+      <label class="row">
+        <input id="autoStatus" type="checkbox"> Auto-cleanup
+      </label>
+      <p id="nextCheck" class="muted"></p>
+      <p id="lastCleanup" class="muted"></p>
+      <p class="muted">Shortcut: Ctrl+Shift+K runs a manual cleanup.</p>
+      <button id="runNow" class="primary">Manual Clean Up Now</button>
+    </section>
+
+    <section data-panel="history" class="panel" hidden>
+      <div class="row space">
+        <strong>Last 100 sessions</strong>
+        <button id="clearHistory" class="ghost">Clear History</button>
+      </div>
+      <ol id="historyList" class="history"></ol>
+    </section>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
