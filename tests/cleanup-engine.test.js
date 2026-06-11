@@ -1,8 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { runCleanup } from '../src/cleanup-engine.js';
 
 function fakeChrome(tabs, windows = [], lastFocusedWindowId = null) {
-  return {
+  const c = {
     tabs: {
       async query() { return tabs; },
     },
@@ -17,6 +17,8 @@ function fakeChrome(tabs, windows = [], lastFocusedWindowId = null) {
       async remove(k) { delete this.data[k]; },
     } },
   };
+  globalThis.chrome = c;
+  return c;
 }
 
 function makeTab(over = {}) {
@@ -33,6 +35,8 @@ function makeTab(over = {}) {
 }
 
 describe('cleanup-engine.runCleanup', () => {
+  afterEach(() => { delete globalThis.chrome; });
+
   it('returns no closure when autoCleanup is off and trigger is alarm', async () => {
     const chrome = fakeChrome([]);
     const storage = { settings: { autoCleanup: false, thresholdMinutes: 30, checkIntervalMinutes: 15, apiKey: '', model: '', whitelistHosts: [], blacklistHosts: [] }, tabActivity: {}, history: [] };
@@ -49,7 +53,7 @@ describe('cleanup-engine.runCleanup', () => {
     // Provide a 60-min-old inactive tab in the active tab's window
     const chrome = fakeChrome([active, pinned, audible, old], [{ id: 1, focused: true, type: 'normal' }], 1);
     chrome.storage.local.data = {
-      settings: { autoCleanup: true, thresholdMinutes: 30, checkIntervalMinutes: 15, apiKey: '', model: '', whitelistHosts: [], blacklistHosts: [] },
+      settings: { autoCleanup: true, thresholdMinutes: 30, checkIntervalMinutes: 15, apiKey: '', model: '', whitelistHosts: [], blacklistHosts: ['example.com'] },
       tabActivity: { 1: { lastActiveAt: Date.now(), title: '', url: '', hostname: 'example.com' },
                      2: { lastActiveAt: 0,        title: '', url: '', hostname: 'example.com' },
                      3: { lastActiveAt: 0,        title: '', url: '', hostname: 'example.com' },
@@ -81,19 +85,22 @@ describe('cleanup-engine.runCleanup', () => {
     expect(result.closedTabs[0].source).toBe('blacklist');
   });
 
-  it('whitelisted hosts are never closed', async () => {
+  it('whitelisted hosts are never closed even when AI would approve them', async () => {
     const active = makeTab({ id: 1, active: true,  windowId: 1 });
     const wl     = makeTab({ id: 2, url: 'https://keep.example.com/x', windowId: 1 });
     const chrome = fakeChrome([active, wl], [{ id: 1, focused: true, type: 'normal' }], 1);
     chrome.storage.local.data = {
-      settings: { autoCleanup: true, thresholdMinutes: 30, checkIntervalMinutes: 15, apiKey: '', model: '', whitelistHosts: ['keep.example.com'], blacklistHosts: [] },
+      settings: { autoCleanup: true, thresholdMinutes: 30, checkIntervalMinutes: 15, apiKey: 'k', model: 'm', whitelistHosts: ['keep.example.com'], blacklistHosts: [] },
       tabActivity: { 1: { lastActiveAt: Date.now(), title: '', url: '', hostname: 'example.com' },
                      2: { lastActiveAt: 0,        title: '', url: 'https://keep.example.com/x', hostname: 'keep.example.com' } },
     };
     const removed = [];
     chrome.tabs.remove = async (id) => { removed.push(id); };
-    const result = await runCleanup({ trigger: 'alarm', chrome, storage: await import('../src/storage.js'), ai: { getAIDecisions: vi.fn() } });
+    // AI says close tab 2 (whitelisted). Engine must not close it.
+    const aiGet = vi.fn().mockResolvedValue([{ tabId: 2, reason: 'old' }]);
+    const result = await runCleanup({ trigger: 'alarm', chrome, storage: await import('../src/storage.js'), ai: { getAIDecisions: aiGet, createProvider: (k) => (model) => model } });
     expect(removed).toEqual([]);
+    expect(aiGet).not.toHaveBeenCalled(); // whitelist short-circuits before AI
   });
 
   it('AI failure does not block blacklist closures', async () => {

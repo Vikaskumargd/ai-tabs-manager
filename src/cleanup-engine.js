@@ -6,18 +6,6 @@ import { matchHost } from './domain-rules.js';
 const MS_PER_MINUTE = 60_000;
 const NORMAL_WINDOW_TYPES = new Set(['normal']);
 
-const DEFAULT_SETTINGS = Object.freeze({
-  thresholdMinutes: 30,
-  checkIntervalMinutes: 15,
-  autoCleanup: true,
-  apiKey: '',
-  model: '',
-  whitelistHosts: [],
-  blacklistHosts: [],
-});
-
-const MAX_HISTORY = 100;
-
 /**
  * Run one cleanup pass. Returns a result object describing what happened.
  *
@@ -29,10 +17,7 @@ const MAX_HISTORY = 100;
  * @returns {Promise<{closedCount:number, closedTabs:Array, activeTab:any, activeWindowId:number|null}>}
  */
 export async function runCleanup({ trigger, chrome, storage, ai }) {
-  // Read settings directly from the injected chrome shim (not the storage module,
-  // which depends on the global chrome object that does not exist in test workers).
-  const { settings: rawSettings } = await chrome.storage.local.get('settings');
-  const settings = { ...DEFAULT_SETTINGS, ...(rawSettings ?? {}) };
+  const settings = await storage.getSettings();
 
   if (settings.autoCleanup === false && trigger === 'alarm') {
     return { closedCount: 0, closedTabs: [], activeTab: null, activeWindowId: null };
@@ -56,8 +41,8 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
   }
 
   // Seed missing activity records (excluded this run, per spec).
-  const missingSeedIds = await seedMissing(allTabs, chrome);
-  const { tabActivity: activity } = await chrome.storage.local.get('tabActivity');
+  const missingSeedIds = await seedMissing(allTabs, storage);
+  const activity = await storage.getAllTabActivity();
   const now = Date.now();
 
   // Candidates: inactive for >= threshold, not active, not pinned, not audible.
@@ -70,6 +55,7 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
     if (missingSeedIds.includes(tab.id)) continue; // newly seeded
     const rec = (activity ?? {})[tab.id];
     if (!rec) continue;
+    if (matchHost(rec.hostname, settings.whitelistHosts)) continue;
     const minutesSince = Math.floor((now - rec.lastActiveAt) / MS_PER_MINUTE);
     if (minutesSince < settings.thresholdMinutes) continue;
     candidates.push({ tab, rec, minutesSince });
@@ -116,11 +102,6 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
       console.error('AI cleanup failed:', err);
       aiFailed = true;
     }
-  } else if (trigger === 'manual' && aiEligible.length > 0) {
-    // Manual trigger without AI configured: auto-close all inactive candidates.
-    for (const c of aiEligible) {
-      aiApproved.set(c.tab.id, 'manual cleanup');
-    }
   }
 
   // Merge closures, then apply last-tab safety.
@@ -150,7 +131,7 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
   }));
 
   if (closedTabs.length > 0) {
-    await appendSessionDirect(chrome, {
+    await storage.appendSession({
       timestamp: Date.now(),
       activeTab: activeTab ? { title: activeTab.title ?? '', url: activeTab.url ?? '', hostname: safeHost(activeTab.url) } : null,
       activeWindowId,
@@ -160,14 +141,6 @@ export async function runCleanup({ trigger, chrome, storage, ai }) {
   }
 
   return { closedCount: closedTabs.length, closedTabs, activeTab, activeWindowId };
-}
-
-async function appendSessionDirect(chrome, session) {
-  const { history } = await chrome.storage.local.get('history');
-  const all = history ?? [];
-  all.push(session);
-  if (all.length > MAX_HISTORY) all.splice(0, all.length - MAX_HISTORY);
-  await chrome.storage.local.set({ history: all });
 }
 
 function pickActiveTab(allTabs, activeWindowId) {
@@ -180,8 +153,8 @@ function safeHost(url) {
   try { return new URL(url).hostname; } catch { return ''; }
 }
 
-async function seedMissing(allTabs, chrome) {
-  const { tabActivity: activity } = await chrome.storage.local.get('tabActivity');
+async function seedMissing(allTabs, storage) {
+  const activity = await storage.getAllTabActivity();
   const merged = activity ?? {};
   const now = Date.now();
   const seeded = [];
