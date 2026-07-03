@@ -103,7 +103,12 @@ Per-tab alarm fires (name `aitm-focus-${tabId}`)
 
 User clicks "Stop Focus" (popup) — or context menu / keyboard command if added later
    → background.focusMode.stopFocus():
-       clear all pending `aitm-focus-*` alarms
+       // `chrome.alarms.clear(name)` accepts only an exact name — no wildcard.
+       // Clear per-name for each pending tab; do NOT use clearAll() (would nuke the
+       // existing cleanup alarm `aitm-cleanup`).
+       for (const tabId of session.pendingTabIds) {
+         await chrome.alarms.clear(`aitm-focus-${tabId}`);
+       }
        remove the onCreated listener
        clear badge, restore default action icon
        append one summary session to history:
@@ -155,11 +160,12 @@ Active session shape:
 ### New `storage.js` functions
 
 ```js
-getFocusSession()            // returns session object or null
-saveFocusSession(session)     // whole-session replace
-updateFocusSession(patch)    // shallow merge for incremental mutations (closedCount, pendingTabIds)
-clearFocusSession()           // sets settings.focusSession = null
+getFocusSession()            // returns settings.focusSession object or null
+saveFocusSession(session)     // whole-session replace: saveFocusSession replaces settings.focusSession with session (caller builds full object)
+updateFocusSession(patch)    // shallow merge into settings.focusSession: read-modify-write under one set call; no-op if session is null
+clearFocusSession()           // sets settings.focusSession = null; preserves all other settings fields
 ```
+Internally each reads/writes the existing `settings` key (no new storage key) — the session is a nested field of settings so it shares persistence and the existing settings-load helpers.
 
 ### History entry appended on stop
 
@@ -243,7 +249,13 @@ New tab:
 
 - Empty goal → Start button disabled, hint: "Describe what you're working on first."
 - No `apiKey` or no `model` configured → Start disabled, hint: "Configure AI Engine below first." Focus Mode requires AI to make judgments; blacklist/whitelist hard rules alone are not the feature the user asked for.
-- Delay → numeric input, min 10s, max 300s, default 30s.
+- Delay → numeric input, min 10s, max 300s, default pre-filled from `focusDelaySeconds`.
+
+### Delay setting persistence (`focusDelaySeconds` vs. session `delaySeconds`)
+
+`focusDelaySeconds` (in `DEFAULT_SETTINGS`) is the **persistent user preference**. The popup accordion's delay input is bound to it: changing the input and persisting it (the Start Focus flow calls `saveSettings({ focusDelaySeconds })` so the next open pre-fills with the last-used value — consistent with how the existing Cleanup section persists threshold/interval on Save). On `startFocus`, the session captures **a snapshot** of the current `focusDelaySeconds` into `focusSession.delaySeconds`, so changing the setting mid-session does NOT affect already-scheduled alarms (each one-shot alarm was created with a fixed `delayInMinutes` at open time). New tabs opened after the setting change use the new value because `startFocus`/`onCreated` re-read `focusDelaySeconds` from storage.
+
+Net: input → persists to `focusDelaySeconds`; session stores a copy at start; mid-session setting changes apply only to subsequently-opened tabs, not retroactively.
 
 ## UI
 
@@ -289,7 +301,7 @@ The popup already asks background for `get-status` on open. Extend that handler 
 - `focusSession.active` → render Focus hero, hide the cleanup hero + Start controls, show Stop button.
 - else → render the cleanup hero, hide Focus hero, show Start controls.
 
-Live `closedCount` updates while the popup is open via a new `chrome.storage.local.onChanged` listener that watches `settings.focusSession` and re-renders the hero accordingly.
+Live `closedCount` updates while the popup is open via a new **`chrome.storage.onChanged`** listener (the global event, NOT `chrome.storage.local.onChanged` which does not exist). It filters `changes.areaName === 'local'` and checks that `changes.settings` was modified (specifically the `focusSession` nested field) before re-rendering the hero. Listener is registered on popup open and removed on popup close to avoid leaks.
 
 ## Observability
 
@@ -305,16 +317,22 @@ On `onStartup`, if `focusSession.active`, re-apply badge + icon, re-register the
 
 ### Restore notification
 
-Per-close notification via `chrome.notifications.create` with `type: 'basic'` and `buttons: [{ title: 'Restore' }]`. Body: `Closed a tab not on-focus: "<title>"`. A `chrome.notifications.onButtonClicked` listener (button index 0) opens the stashed URL in a new active tab:
+Per-close notification via `chrome.notifications.create` with `type: 'basic'` and `buttons: [{ title: 'Restore' }]`. Body: `Closed a tab not on-focus: "<title>"`. A `chrome.notifications.onButtonClicked` listener opens the stashed URL in a new active tab. **This listener MUST be registered synchronously at the top level of `background.js`** (alongside the existing `chrome.alarms.onAlarm` and `chrome.tabs.onCreated` registrations) — never dynamically inside `focus-mode.js` — so it survives SW suspension/restart. Restart-safe: the handler reads the stash from `chrome.storage.session` by notification id, so it needs no in-memory state.
+
+Notification id template: `aitm-focus-restore-${tabId}-${Date.now()}` (tabId segment aids debugging; Date.now() guarantees uniqueness for repeated closes of same-URL tabs).
+
+Stash lives in `chrome.storage.session` (short-lived, no SW-state violation) keyed by the full notification id:
 
 ```
-notification button clicked (index 0, id starts with 'aitm-focus-restore-'):
-  read stashed { url } from chrome.storage.session keyed by notification id
-  chrome.tabs.create({ url, active: true })
-  chrome.notifications.clear(id)
+chrome.notifications.onButtonClicked.addListener(async (notifId, buttonIndex) => {
+  if (!notifId.startsWith('aitm-focus-restore-') || buttonIndex !== 0) return;
+  const stash = await chrome.storage.session.get(notifId);
+  const url = stash[notifId]?.url;
+  if (url) await chrome.tabs.create({ url, active: true });
+  await chrome.notifications.clear(notifId);
+  await chrome.storage.session.remove(notifId);
+});
 ```
-
-Stashed URLs live in `chrome.storage.session` (short-lived, no SW-state violation) keyed by notification id.
 
 ### Existing history
 
@@ -326,36 +344,40 @@ Closed Tabs History accordion (popup section 3) renders focus summary sessions (
 
 ## Tests
 
-### `tests/focus-mode.test.js` (new, follows `_chrome-mock.js` + vitest, DI)
+### `tests/focus-mode.test.js` (new, vitest + DI)
 
-1. `startFocus` sets `focusSession` with `active:true`, `goal`, `startedAt`; schedules nothing yet (no tabs); pendingTabIds empty.
-2. `onCreated` schedules a one-shot alarm named `aitm-focus-<tabId>` at `delaySeconds`, records tabId in pendingTabIds.
-3. `evaluateTab` — pinned → KEEP, no AI call, dropped from pending.
-4. `evaluateTab` — audible → KEEP, no AI call.
-5. `evaluateTab` — whitelist host → KEEP, no AI call.
+**Mock note (from spec review):** the existing `tests/_chrome-mock.js` mocks `chrome.storage.local` and `chrome.alarms` only. Focus-mode tests use it as a **base** and extend the injected `chrome` object per-case with stubs for `chrome.tabs` (query/get/remove/create), `chrome.notifications` (create/clear + onButtonClicked listener array), `chrome.action` (setBadgeText/setBadgeBackgroundColor/setIcon), and `chrome.windows` (getLastFocused). Because `focus-mode.js` is fully DI, no global chrome is required.
+
+1. `startFocus` — sets `focusSession` {active:true, goal, startedAt, delaySeconds: snapshot, closedCount:0, pendingTabIds:[]}; schedules no alarms; **applies badge `'F'` with amber bg** and swaps the action icon.
+2. `onCreated` — schedules a one-shot alarm named `aitm-focus-<tabId>` at `delaySeconds`, records tabId in pendingTabIds.
+3. `evaluateTab` — pinned → KEEP, no AI call, **dropped from pendingTabIds**.
+4. `evaluateTab` — audible → KEEP, no AI call, **dropped from pending**.
+5. `evaluateTab` — whitelist host → KEEP, no AI call, **dropped from pending**.
 6. `evaluateTab` — blacklist host → CLOSE, no AI call, removed, closedCount++, notification fired.
-7. `evaluateTab` — AI verdict `keep` (with `tab.active === true`) → keep, no `tab.remove`, dropped from pending. **Asserts AI is called even when the tab is active.**
-8. `evaluateTab` — AI verdict `close` (active tab) → tab removed, notification fired with Restore, closedCount++.
-9. `evaluateTab` — AI throws → tab kept (fail-safe), error logged, dropped from pending. **Assert `tab.remove` is not called.**
-10. `evaluateTab` — tab already gone (`chrome.tabs.get` resolves missing) → no-op, no AI call, no notification.
+7. `evaluateTab` — AI verdict `keep` (with `tab.active === true`) → keep, no `tab.remove`, **dropped from pending**. **Asserts AI is called even when the tab is active.**
+8. `evaluateTab` — AI verdict `close` (active tab) → tab removed, notification fired with Restore button (assert `buttons:[{title:'Restore'}]`), stash written to `chrome.storage.session` keyed by `notifId`, closedCount++.
+9. `evaluateTab` — AI throws → tab kept (fail-safe), error logged, **dropped from pending**. **Assert `tab.remove` is NOT called.**
+10. `evaluateTab` — tab already gone (`chrome.tabs.get` resolves missing) → no-op, no AI call, no notification, **dropped from pending**.
 11. `evaluateTab` — last-tab safety: removing would close the final tab in its window → keep.
 12. `evaluateTab` — `focusSession` null / `active:false` → bail, no AI, no close.
-13. `stopFocus` → clears all `aitm-focus-*` pending alarms, removes the onCreated listener, appends one `source:'focus'` summary session to history, clears `focusSession`, badge cleared, icon restored.
-14. `onStartup` rebuild — given a stored active `focusSession` with pendingTabIds, re-registers listeners + re-applies badge without re-sweeping existing tabs.
+13. **Restore button click handler** (`chrome.notifications.onButtonClicked` synchronous top-level listener) — given a stash `{url}` in `chrome.storage.session` under `aitm-focus-restore-<tabId>-<ts>`, clicking button index 0 fires `chrome.tabs.create({url, active:true})`, then clears the notification and removes the stash. Non-focus notification ids and button index ≠ 0 are ignored.
+14. `stopFocus` — for each `pendingTabIds` entry calls `chrome.alarms.clear(\`aitm-focus-<id>\`)` (no wildcard), leaves `aitm-cleanup` untouched; removes the onCreated listener; appends one `source:'focus'` summary session to history; clears `focusSession`; **badge cleared + default action icon restored**.
+15. `onStartup` rebuild — given a stored active `focusSession` with pendingTabIds, re-registers listeners, **re-applies badge 'F' + amber bg AND swaps the action icon**, and re-seeds one-shot alarms for each pending tabId (assert `chrome.alarms.create` called per pending id) without re-sweeping existing tabs.
+16. **Delay snapshot semantics** — change `focusDelaySeconds` to 60 mid-session; tabs already-opened with their alarm scheduled at 30s are unaffected; a new tab opened after the change gets a 60s alarm. Asserts session.delaySeconds is a snapshot taken at start, while new onCreated reads the live `focusDelaySeconds`.
 
 ### `tests/storage.test.js` (edit)
 
 - `getFocusSession` returns null by default.
-- `saveFocusSession` replaces whole object.
-- `updateFocusSession` shallow-merges a patch (e.g. `closedCount` increment) without touching other fields.
+- `saveFocusSession` replaces the whole object.
+- `updateFocusSession(patch)` shallow-merges a patch (e.g. `{closedCount: 5}`) into `settings.focusSession` without touching other settings fields; behaves like read-modify-write under one storage write.
 - `clearFocusSession` sets `settings.focusSession` to null and preserves other settings.
-- `focusDelaySeconds` default is 30 and merges through `getSettings`.
+- `focusDelaySeconds` default is 30 and merges through `getSettings`; `saveSettings({focusDelaySeconds: 60})` persists it for next popup open.
 
 ### `tests/ai-client.test.js` (edit)
 
 - `getFocusDecision` returns `{ verdict, reason }` from a `MockLanguageModelV3`.
-- `getFocusDecision` fail-safe on schema parse failure (throws) — caller keeps tab.
-- `buildFocusPrompt` includes the goal text and the tab metadata fields.
+- `getFocusDecision` fail-safe on schema parse failure (throws) — caller keeps the tab.
+- `buildFocusPrompt` includes the goal text, the tab metadata fields (title/url/hostname), AND `activeRightNow` (explicit boolean assertion — critical for the active-tab clarification).
 
 ## Architecture-level risks (flagged, not blockers)
 
