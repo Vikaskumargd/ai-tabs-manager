@@ -64,3 +64,45 @@ export async function getAIDecisions({ model, activeTab, inactiveTabs }) {
   });
   return (output?.decisions ?? []).map(d => ({ tabId: d.tabId, reason: d.reason }));
 }
+
+const FocusDecisionSchema = z.object({
+  verdict: z.enum(['keep', 'close']),
+  reason: z.string().min(1),
+});
+
+export function buildFocusPrompt(goal, tab, delaySeconds) {
+  return [
+    'You help a user stay focused on a single task by deciding whether a',
+    'newly-opened browser tab is relevant to their current goal.',
+    '',
+    `The user's current focus goal is:`,
+    `"${goal ?? ''}"`,
+    '',
+    `A new tab was opened ${delaySeconds} seconds ago and is still open.`,
+    'Decide if it supports the focus goal.',
+    '',
+    'Prefer to KEEP tabs that are directly useful for the goal: relevant',
+    'documentation, code repos, issue trackers, search results for the goal,',
+    'reference material, tools the goal requires.',
+    'Prefer to CLOSE tabs that are distractions, social media, unrelated',
+    'news/entertainment, or off-topic searches — even if the user is',
+    'currently looking at them.',
+    '',
+    'Return a JSON object: { "verdict": "keep" | "close", "reason": "<brief>" }',
+    '',
+    'New tab:',
+    `- title: ${tab?.title ?? ''}`,
+    `- url: ${tab?.url ?? ''}`,
+    `- hostname: ${tab?.hostname ?? ''}`,
+    `- activeRightNow: ${tab?.activeRightNow === true ? 'true' : 'false'}`,
+  ].join('\n');
+}
+
+export async function getFocusDecision({ model, goal, tab, delaySeconds }) {
+  const { output } = await generateText({
+    model,
+    output: Output.object({ schema: FocusDecisionSchema }),
+    prompt: buildFocusPrompt(goal, tab, delaySeconds),
+  });
+  return { verdict: output.verdict, reason: output.reason };
+}
