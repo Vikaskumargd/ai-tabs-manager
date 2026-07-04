@@ -31,7 +31,7 @@ const els = {
   // Custom redesigned elements
   statusIndicator: document.getElementById('statusIndicator'),
   statusDot: document.getElementById('statusDot'),
-  pulseRings: document.querySelectorAll('.pulse-ring'),
+  pulseRings: document.querySelectorAll('.cleanup-hero .pulse-ring'),
   accordionHistory: document.getElementById('accordionHistory'),
   focusHero: document.getElementById('focusHero'),
   cleanupHero: document.getElementById('cleanupHero'),
@@ -116,7 +116,9 @@ els.startFocus.addEventListener('click', async () => {
   if (!saveRes?.ok) { els.focusStatus.textContent = `Save failed: ${saveRes?.error}`; els.startFocus.disabled = false; els.startFocus.textContent = 'Start Focus'; return; }
   const res = await send({ type: 'focus-start', payload: { goal, delaySeconds } });
   if (!res?.ok) { els.focusStatus.textContent = `Failed: ${res?.error}`; els.startFocus.disabled = false; els.startFocus.textContent = 'Start Focus'; return; }
-  els.startFocus.textContent = 'Start Focus';
+  els.startFocus.disabled = true;
+  els.startFocus.textContent = 'Focus Mode Active';
+  els.focusStatus.textContent = 'Focus mode is running. Use Stop Focus to end it.';
   await refreshStatus();
 });
 
@@ -185,6 +187,8 @@ async function updateStatusUI(settings, history, focusSession) {
     const pending = focusSession.pendingTabIds?.length ?? 0;
     els.focusStats.textContent = `Tabs closed this session: ${focusSession.closedCount ?? 0}\u00A0\u00A0·\u00A0\u00A0Delay: ${focusSession.delaySeconds}s · ${pending} pending`;
     els.focusDot.className = 'status-dot-large dot--focus';
+    // Animate the focus hero pulse rings
+    document.querySelectorAll('.focus-hero .pulse-ring').forEach(r => r.className = 'pulse-ring focus active');
     return;
   }
 
@@ -281,11 +285,24 @@ async function init() {
   window.addEventListener('unload', () => chrome.storage.onChanged.removeListener(storageOnChanged));
 }
 
+function focusSessionEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  // Compare only the fields that affect the rendered UI; ignore internal
+  // bookkeeping like pendingTabIds (changes frequently but isn't shown in
+  // the hero until close) and startedAt (immutable post-start).
+  if (a.active !== b.active) return false;
+  if (a.goal !== b.goal) return false;
+  if (a.delaySeconds !== b.delaySeconds) return false;
+  if ((a.closedCount ?? 0) !== (b.closedCount ?? 0)) return false;
+  return true;
+}
+
 function storageOnChanged(changes, areaName) {
   if (areaName !== 'local' || !changes.settings) return;
   const oldFocus = changes.settings.oldValue?.focusSession;
   const newFocus = changes.settings.newValue?.focusSession;
-  if (oldFocus === newFocus) return;
+  if (focusSessionEqual(oldFocus, newFocus)) return;
   refreshStatus();
 }
 

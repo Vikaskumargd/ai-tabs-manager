@@ -16,6 +16,9 @@
   --accent-emerald-glow: rgba(16, 185, 129, 0.3);
   --accent-danger: #ef4444;
   --accent-danger-glow: rgba(239, 68, 68, 0.3);
+  --accent-amber: #F59E0B;
+  --accent-amber-dark: #D97706;
+  --accent-amber-glow: rgba(245, 158, 11, 0.35);
 }
 
 * {
@@ -531,10 +534,10 @@ textarea {
 }
 
 .btn-stop {
-  background: linear-gradient(135deg, #F59E0B, #D97706);
+  background: linear-gradient(135deg, var(--accent-amber), var(--accent-amber-dark));
   color: #1f1300;
   border: none;
-  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35);
+  box-shadow: 0 4px 12px var(--accent-amber-glow);
   margin-top: 8px;
 }
 
@@ -543,13 +546,30 @@ textarea {
   box-shadow: 0 6px 16px rgba(245, 158, 11, 0.5);
 }
 
+.btn-stop:active {
+  transform: translateY(0);
+}
+
+.btn-stop:disabled {
+  background: #334155;
+  color: #64748b;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .pulse-ring.focus {
-  border-color: #F59E0B;
+  border-color: var(--accent-amber);
+}
+
+.pulse-ring.focus.active {
+  border: 2px solid var(--accent-amber);
+  animation: pulse 2.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
 
 .status-dot-large.dot--focus,
 #focusDot {
-  background: #F59E0B;
+  background: var(--accent-amber);
   box-shadow: 0 0 16px rgba(245, 158, 11, 0.6);
 }
 
@@ -571,5 +591,5 @@ textarea {
 }
 
 .history-list li.focus-session {
-  border-left: 2px solid #F59E0B;
+  border-left: 2px solid var(--accent-amber);
 }
