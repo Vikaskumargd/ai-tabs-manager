@@ -1,4 +1,3 @@
-// Task 4 test file content — write this verbatim to tests/focus-mode.test.js
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createChromeMock } from './_chrome-mock.js';
 import { createFocusController, handleRestoreButton, focusAlarmName, tabIdFromAlarmName } from '../src/focus-mode.js';

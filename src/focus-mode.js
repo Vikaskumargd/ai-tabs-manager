@@ -38,6 +38,10 @@ export function createFocusController({ chrome, storage, ai, notif }) {
   // evaluateTab calls so they run one at a time, in arrival order.
   let evalQueue = Promise.resolve();
   function serialize(fn) {
+    // Note: errors in one queued task are logged but do NOT break the queue —
+    // subsequent tasks still run. This is intentional: a single failed tab
+    // evaluation (e.g., a transient chrome.tabs API error) should not freeze
+    // the rest of focus mode.
     return (...args) => {
       evalQueue = evalQueue.then(() => fn(...args)).catch(err => console.error('focus queue task failed', err));
       return evalQueue;
@@ -86,6 +90,9 @@ export function createFocusController({ chrome, storage, ai, notif }) {
     // to subsequently-opened tabs (per spec delay-semantics section).
     const settings = await storage.getSettings();
     const liveDelay = Number(settings.focusDelaySeconds) || session.delaySeconds || 30;
+    // Chrome's alarms API clamps sub-minute delays to ~1 minute at runtime.
+    // Tests use exact sub-minute values; production will see ~1 min for any
+    // value < 60s. Plan's Task 9 smoke verification notes this.
     const delayInMinutes = Math.max(1 / 60, liveDelay / 60);
     await chrome.alarms.create(focusAlarmName(tabId), { delayInMinutes });
     await storage.updateFocusSession({
@@ -101,7 +108,7 @@ export function createFocusController({ chrome, storage, ai, notif }) {
     });
   }
 
-  async function closeAndNotify(tab, reason) {
+  async function closeAndNotify(tab) {
     // Last-tab safety scoped to the tab's window.
     let tabsInWindow = [];
     try { tabsInWindow = await chrome.tabs.query({ windowId: tab.windowId }); } catch { /* ignore */ }
@@ -141,7 +148,7 @@ export function createFocusController({ chrome, storage, ai, notif }) {
     const hostname = safeHost(tab.url);
     const settings = await storage.getSettings();
     if (matchHost(hostname, settings.whitelistHosts)) { console.warn('focus keep whitelisted', tabId, hostname); await dropPending(tabId); return; }
-    if (matchHost(hostname, settings.blacklistHosts)) { console.warn('focus close blacklisted', tabId, hostname); await closeAndNotify(tab, 'blacklisted host'); return; }
+    if (matchHost(hostname, settings.blacklistHosts)) { console.warn('focus close blacklisted', tabId, hostname); await closeAndNotify(tab); return; }
 
     // AI verdict — called regardless of tab.active (active tabs ARE judged).
     if (!settings.apiKey || !settings.model) { console.warn('focus keep — AI not configured', tabId); await dropPending(tabId); return; }
@@ -156,7 +163,7 @@ export function createFocusController({ chrome, storage, ai, notif }) {
       });
       if (decision.verdict === 'close') {
         console.warn('focus close by AI', tabId, decision.reason);
-        await closeAndNotify(tab, decision.reason);
+        await closeAndNotify(tab);
       } else {
         console.warn('focus keep by AI', tabId, decision.reason);
         await dropPending(tabId);
@@ -178,18 +185,21 @@ export function createFocusController({ chrome, storage, ai, notif }) {
       onCreatedListener = null;
     }
     await clearActiveUI();
-    await storage.appendSession({
-      timestamp: Date.now(),
-      activeTab: null,
-      activeWindowId: null,
-      closedCount: session.closedCount ?? 0,
-      closedTabs: [],            // empty by design — detail delivered via Restore notifications
-      source: 'focus',
-      goal: session.goal,
-      startedAt: session.startedAt,
-      endedAt: Date.now(),
-    });
-    await storage.clearFocusSession();
+    try {
+      await storage.appendSession({
+        timestamp: Date.now(),
+        activeTab: null,
+        activeWindowId: null,
+        closedCount: session.closedCount ?? 0,
+        closedTabs: [],            // empty by design — detail delivered via Restore notifications
+        source: 'focus',
+        goal: session.goal,
+        startedAt: session.startedAt,
+        endedAt: Date.now(),
+      });
+    } finally {
+      await storage.clearFocusSession();
+    }
   }
 
   async function rebuildOnStartup() {

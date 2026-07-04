@@ -103,11 +103,15 @@ export async function restoreIcon() {
 export async function notifyFocusClosed(title, url, tabId) {
   const notifId = `aitm-focus-restore-${tabId}-${Date.now()}`;
   await chrome.storage.session.set({ [notifId]: { url } });
+  // Sanitize title to prevent message-format injection (a malicious tab can
+  // set its title to include quotes). Notifications are plain text so this
+  // is cosmetic, not security-critical.
+  const safeTitle = String(title ?? '').replace(/["`]/g, "'");
   await chrome.notifications.create(notifId, {
     type: 'basic',
     iconUrl: ICON,
     title: 'AI Tab Manager',
-    message: `Closed a tab not on-focus: "${title}".`,
+    message: `Closed a tab not on-focus: "${safeTitle}".`,
     buttons: [{ title: 'Restore' }],
   });
   return notifId;

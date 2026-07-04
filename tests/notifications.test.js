@@ -73,6 +73,14 @@ describe('notifications focus helpers', () => {
     expect(stash[notifId]).toEqual({ url: 'https://reddit.com/r/all' });
   });
 
+  it('notifyFocusClosed sanitizes quote characters in the title to prevent message injection', async () => {
+    const notifId = await notif.notifyFocusClosed('Evil "injected" title', 'https://x.com', 1);
+    const call = chrome.notifications.calls[0];
+    expect(call.opts.message).not.toContain('"injected"');  // the inner quotes are replaced
+    expect(call.opts.message).toContain("'injected'");       // replaced with single quotes
+    expect(notifId).toMatch(/^aitm-focus-restore-1-\d+$/);
+  });
+
   it('setFocusBadge shows amber F, clearFocusBadge clears it', async () => {
     await notif.setFocusBadge();
     expect(chrome.action.badge.text).toBe('F');
