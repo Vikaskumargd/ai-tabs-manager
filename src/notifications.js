@@ -1,6 +1,6 @@
 // Cleanup and whitelist confirmation notifications, plus badge updates.
 
-const ICON = chrome.runtime.getURL('icons/icon-128.png');
+const ICON = chrome.runtime.getURL('icons/icon128.png');
 
 export async function notifyClosed(count) {
   const message = `Closed ${count} tab${count === 1 ? '' : 's'} of inactivity.`;
@@ -51,7 +51,7 @@ export async function clearFocusBadge() {
 // Tint the existing 128px icon amber via OffscreenCanvas (service-worker-safe;
 // no second PNG set shipped). Returns an ImageData for chrome.action.setIcon.
 async function focusIconImageData() {
-  const url = chrome.runtime.getURL('icons/icon-128.png');
+  const url = chrome.runtime.getURL('icons/icon128.png');
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`focus icon fetch failed: ${response.status} ${response.statusText ?? ''}`);
@@ -82,9 +82,9 @@ export async function setFocusIcon() {
     console.warn('focus icon tint failed, falling back', err);
     await chrome.action.setIcon({
       path: {
-        '16': chrome.runtime.getURL('icons/icon-16.png'),
-        '48': chrome.runtime.getURL('icons/icon-48.png'),
-        '128': chrome.runtime.getURL('icons/icon-128.png'),
+        '16': chrome.runtime.getURL('icons/icon16.png'),
+        '48': chrome.runtime.getURL('icons/icon48.png'),
+        '128': chrome.runtime.getURL('icons/icon128.png'),
       },
     });
   }
@@ -93,9 +93,9 @@ export async function setFocusIcon() {
 export async function restoreIcon() {
   await chrome.action.setIcon({
     path: {
-      '16': chrome.runtime.getURL('icons/icon-16.png'),
-      '48': chrome.runtime.getURL('icons/icon-48.png'),
-      '128': chrome.runtime.getURL('icons/icon-128.png'),
+      '16': chrome.runtime.getURL('icons/icon16.png'),
+      '48': chrome.runtime.getURL('icons/icon48.png'),
+      '128': chrome.runtime.getURL('icons/icon128.png'),
     },
   });
 }

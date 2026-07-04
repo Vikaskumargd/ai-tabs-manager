@@ -42,7 +42,7 @@ describe('notifications', () => {
     expect(call.opts.type).toBe('basic');
     expect(call.opts.title).toBe('AI Tab Manager');
     expect(call.opts.message).toMatch(/5/);
-    expect(call.opts.iconUrl).toMatch(/icon-128\.png$/);
+    expect(call.opts.iconUrl).toMatch(/icon128\.png$/);
   });
 
   it('notifyWhitelisted fires a basic notification naming the host', async () => {
@@ -96,7 +96,7 @@ describe('notifications focus helpers', () => {
     expect(chrome.action.icon).not.toBeNull();
     // The fallback uses a path, not imageData.
     expect(chrome.action.icon.path).toEqual(expect.objectContaining({
-      '128': expect.stringMatching(/icon-128\.png$/),
+      '128': expect.stringMatching(/icon128\.png$/),
     }));
   });
 

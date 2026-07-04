@@ -122,10 +122,17 @@ els.startFocus.addEventListener('click', async () => {
   await refreshStatus();
 });
 
+function resetFocusForm() {
+  els.startFocus.textContent = 'Start Focus';
+  els.startFocus.disabled = !focusStartEnabled();
+  els.focusStatus.textContent = '';
+}
+
 els.stopFocus.addEventListener('click', async () => {
   els.stopFocus.disabled = true;
   await send({ type: 'focus-stop' });
   els.stopFocus.disabled = false;
+  resetFocusForm();
   await refreshStatus();
 });
 
@@ -282,6 +289,7 @@ async function init() {
   if (!ok) return;
   await updateSettingsUI(settings);
   updateStatusUI(settings, history, focusSession);
+  resetFocusForm();
   if (els.accordionHistory.open) {
     updateHistoryUI(history);
   }

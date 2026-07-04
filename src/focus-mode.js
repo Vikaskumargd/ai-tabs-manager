@@ -109,10 +109,12 @@ export function createFocusController({ chrome, storage, ai, notif }) {
   }
 
   async function closeAndNotify(tab) {
-    // Last-tab safety scoped to the tab's window.
+    // Last-tab safety scoped to the tab's window (normal windows only, for
+    // consistency with cleanup-engine.js).
     let tabsInWindow = [];
     try { tabsInWindow = await chrome.tabs.query({ windowId: tab.windowId }); } catch { /* ignore */ }
-    if (tabsInWindow.length <= 1) {
+    const normalTabs = tabsInWindow.filter(t => (t.windowType ?? 'normal') === 'normal');
+    if (normalTabs.length <= 1) {
       console.warn('focus last-tab safety keep', tab.id);
       await dropPending(tab.id);
       return;
