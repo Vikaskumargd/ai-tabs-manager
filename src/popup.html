@@ -6,60 +6,103 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header class="tabs" role="tablist">
-    <button class="tab" data-tab="settings" role="tab" aria-selected="true">Settings</button>
-    <button class="tab" data-tab="status"   role="tab" aria-selected="false">Status</button>
-    <button class="tab" data-tab="history"  role="tab" aria-selected="false">History</button>
+  <header class="app-header">
+    <div class="logo">
+      <span class="logo-dot" id="statusIndicator"></span>
+      <h1>AI Tab Manager</h1>
+    </div>
   </header>
 
-  <main>
-    <section data-panel="settings" class="panel">
-      <label>Threshold (minutes)
-        <input id="threshold" type="number" min="1" step="1">
-      </label>
-      <label>Check interval (minutes)
-        <input id="interval" type="number" min="1" step="1">
-      </label>
-      <label class="row">
-        <input id="auto" type="checkbox"> Auto-cleanup
-      </label>
-      <label>API key
-        <input id="apiKey" type="password" autocomplete="off">
-      </label>
-      <p class="muted">Provider: opencode.ai</p>
-      <label>Model
-        <select id="model"></select>
-      </label>
-      <div class="row">
-        <button id="refreshModels" class="ghost">Refresh Models</button>
+  <main class="dashboard">
+    <!-- Live Status Hero Block -->
+    <section class="status-hero">
+      <div class="pulse-ring-container">
+        <div class="pulse-ring ring-1"></div>
+        <div class="pulse-ring ring-2"></div>
+        <div class="status-dot-large" id="statusDot"></div>
       </div>
-      <label>Whitelist hosts (one per line)
-        <textarea id="whitelist" rows="4"></textarea>
-      </label>
-      <label>Blacklist hosts (one per line)
-        <textarea id="blacklist" rows="4"></textarea>
-      </label>
-      <div id="settingsStatus" class="muted" aria-live="polite"></div>
-      <button id="save" class="primary">Save</button>
+      <div class="status-info">
+        <h2 id="nextCheck">Loading status...</h2>
+        <p id="lastCleanup" class="muted">Checking last cleanup details...</p>
+      </div>
+      <button id="runNow" class="btn-primary">Clean Up Inactive Tabs Now</button>
     </section>
 
-    <section data-panel="status" class="panel" hidden>
-      <label class="row">
-        <input id="autoStatus" type="checkbox"> Auto-cleanup
-      </label>
-      <p id="nextCheck" class="muted"></p>
-      <p id="lastCleanup" class="muted"></p>
-      <p class="muted">Shortcut: Ctrl+Shift+K runs a manual cleanup.</p>
-      <button id="runNow" class="primary">Manual Clean Up Now</button>
-    </section>
+    <!-- Collapsible Accordion sections -->
+    <div class="accordion-list">
+      <!-- Section 1: Cleanup Rules -->
+      <details class="accordion-item" id="accordionRules">
+        <summary class="accordion-header">
+          <span>Cleanup Configuration</span>
+          <span class="accordion-arrow" aria-hidden="true"></span>
+        </summary>
+        <div class="accordion-content">
+          <div class="form-group">
+            <label for="threshold">Threshold (minutes)</label>
+            <input id="threshold" type="number" min="1" step="1">
+          </div>
+          <div class="form-group">
+            <label for="interval">Check interval (minutes)</label>
+            <input id="interval" type="number" min="1" step="1">
+          </div>
+          <div class="form-group">
+            <label for="whitelist">Whitelist hosts (one per line)</label>
+            <textarea id="whitelist" rows="3" placeholder="example.com"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="blacklist">Blacklist hosts (one per line)</label>
+            <textarea id="blacklist" rows="3" placeholder="ad-site.com"></textarea>
+          </div>
+          <div class="form-actions">
+            <span id="settingsStatus" class="status-text" aria-live="polite"></span>
+            <button id="save" class="btn-save">Save Settings</button>
+          </div>
+        </div>
+      </details>
 
-    <section data-panel="history" class="panel" hidden>
-      <div class="row space">
-        <strong>Last 100 sessions</strong>
-        <button id="clearHistory" class="ghost">Clear History</button>
-      </div>
-      <ol id="historyList" class="history"></ol>
-    </section>
+      <!-- Section 2: AI Engine Settings -->
+      <details class="accordion-item" id="accordionAI">
+        <summary class="accordion-header">
+          <span>AI Engine Configuration</span>
+          <span class="accordion-arrow" aria-hidden="true"></span>
+        </summary>
+        <div class="accordion-content">
+          <div class="form-group row">
+            <span class="label-text" id="autoLabel">Auto-cleanup scheduling</span>
+            <label class="toggle-switch">
+              <input id="auto" type="checkbox" aria-labelledby="autoLabel">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label for="apiKey">API Key</label>
+            <input id="apiKey" type="password" autocomplete="off" placeholder="Enter API Key">
+            <p class="provider-info">Provider: opencode.ai</p>
+          </div>
+          <div class="form-group">
+            <label for="model">Model</label>
+            <select id="model"></select>
+          </div>
+          <button id="refreshModels" class="btn-secondary">Refresh Model Catalog</button>
+        </div>
+      </details>
+
+      <!-- Section 3: History -->
+      <details class="accordion-item" id="accordionHistory">
+        <summary class="accordion-header">
+          <span>Closed Tabs History</span>
+          <span class="accordion-arrow" aria-hidden="true"></span>
+        </summary>
+        <div class="accordion-content">
+          <div class="history-header">
+            <strong>Last 100 sessions</strong>
+            <button id="clearHistory" class="btn-ghost">Clear History</button>
+          </div>
+          <ol id="historyList" class="history-list"></ol>
+        </div>
+      </details>
+    </div>
   </main>
 
   <script type="module" src="popup.js"></script>
