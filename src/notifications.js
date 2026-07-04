@@ -34,6 +34,11 @@ export async function clearBadge() {
 
 const FOCUS_BADGE_COLOR = '#F59E0B';
 
+// Amber tint target — matches FOCUS_BADGE_COLOR (#F59E0B).
+const FOCUS_TINT_RGB = Object.freeze({ r: 245, g: 158, b: 11 });
+// Blend factor: 0 = original, 1 = pure amber. 0.4 keeps some of the original icon.
+const FOCUS_TINT_BLEND = 0.4;
+
 export async function setFocusBadge() {
   await chrome.action.setBadgeText({ text: 'F' });
   await chrome.action.setBadgeBackgroundColor({ color: FOCUS_BADGE_COLOR });
@@ -44,10 +49,14 @@ export async function clearFocusBadge() {
 }
 
 // Tint the existing 128px icon amber via OffscreenCanvas (service-worker-safe;
-// no second PNG set shipped). Returns an ImageData-compatible data URL.
+// no second PNG set shipped). Returns an ImageData for chrome.action.setIcon.
 async function focusIconImageData() {
   const url = chrome.runtime.getURL('icons/icon-128.png');
-  const blob = await (await fetch(url)).blob();
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`focus icon fetch failed: ${response.status} ${response.statusText ?? ''}`);
+  }
+  const blob = await response.blob();
   const bitmap = await createImageBitmap(blob);
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   const ctx = canvas.getContext('2d');
@@ -56,12 +65,13 @@ async function focusIconImageData() {
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    d[i]     = Math.min(255, d[i] * 0.4 + 245 * (d[i + 3] / 255)); // R
-    d[i + 1] = Math.min(255, d[i + 1] * 0.4 + 158 * (d[i + 3] / 255)); // G
-    d[i + 2] = Math.min(255, d[i + 2] * 0.4 + 11  * (d[i + 3] / 255)); // B
+    const a = d[i + 3] / 255;
+    d[i]     = Math.min(255, d[i]     * FOCUS_TINT_BLEND + FOCUS_TINT_RGB.r * a);
+    d[i + 1] = Math.min(255, d[i + 1] * FOCUS_TINT_BLEND + FOCUS_TINT_RGB.g * a);
+    d[i + 2] = Math.min(255, d[i + 2] * FOCUS_TINT_BLEND + FOCUS_TINT_RGB.b * a);
   }
   ctx.putImageData(img, 0, 0);
-  return canvas.transferToImageBitmap ? ctx.getImageData(0, 0, canvas.width, canvas.height) : img;
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
 export async function setFocusIcon() {
@@ -70,7 +80,13 @@ export async function setFocusIcon() {
     await chrome.action.setIcon({ imageData });
   } catch (err) {
     console.warn('focus icon tint failed, falling back', err);
-    await chrome.action.setIcon({ path: chrome.runtime.getURL('icons/icon-128.png') });
+    await chrome.action.setIcon({
+      path: {
+        '16': chrome.runtime.getURL('icons/icon-16.png'),
+        '48': chrome.runtime.getURL('icons/icon-48.png'),
+        '128': chrome.runtime.getURL('icons/icon-128.png'),
+      },
+    });
   }
 }
 

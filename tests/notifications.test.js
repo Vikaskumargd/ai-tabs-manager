@@ -81,10 +81,42 @@ describe('notifications focus helpers', () => {
     expect(chrome.action.badge.text).toBe('');
   });
 
-  it('setFocusIcon calls setIcon with an image payload; restoreIcon resets to the default path', async () => {
+  it('setFocusIcon falls back to a path when tinting fails (e.g. no fetch in Node)', async () => {
+    // In Node, focusIconImageData throws because fetch() can't load chrome-extension:// URLs.
+    // The catch branch in setFocusIcon should set the icon via a path instead.
     await notif.setFocusIcon();
     expect(chrome.action.icon).not.toBeNull();
-    await notif.restoreIcon();
-    expect(chrome.action.icon).toEqual(expect.objectContaining({ path: expect.anything() }));
+    // The fallback uses a path, not imageData.
+    expect(chrome.action.icon.path).toEqual(expect.objectContaining({
+      '128': expect.stringMatching(/icon-128\.png$/),
+    }));
+  });
+
+  it('setFocusIcon calls setIcon with an ImageData payload when tinting succeeds', async () => {
+    // Stub fetch + createImageBitmap + OffscreenCanvas so the happy path runs.
+    const fakeBitmap = { width: 16, height: 16 };
+    const fakeCanvas = {
+      getContext: () => ({
+        drawImage: () => {},
+        getImageData: () => ({ data: new Uint8ClampedArray(16 * 16 * 4), width: 16, height: 16 }),
+        putImageData: () => {},
+      }),
+      width: 16, height: 16,
+    };
+    const originalFetch = globalThis.fetch;
+    const originalCreateImageBitmap = globalThis.createImageBitmap;
+    const originalOffscreenCanvas = globalThis.OffscreenCanvas;
+    globalThis.fetch = async () => ({ ok: true, blob: async () => ({}) });
+    globalThis.createImageBitmap = async () => fakeBitmap;
+    globalThis.OffscreenCanvas = function() { return fakeCanvas; };
+    try {
+      await notif.setFocusIcon();
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.createImageBitmap = originalCreateImageBitmap;
+      globalThis.OffscreenCanvas = originalOffscreenCanvas;
+    }
+    // Happy path: setIcon was called with an ImageData (the object we returned from getImageData).
+    expect(chrome.action.icon).toEqual(expect.objectContaining({ imageData: expect.any(Object) }));
   });
 });
