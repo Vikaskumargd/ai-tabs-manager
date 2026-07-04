@@ -13,11 +13,11 @@ Maps sub-agent roles defined in project-local superpowers skills (`.agents/skill
 
 | Skill | Sub-agent Role | User Agent | Purpose |
 |-------|---------------|------------|---------|
-| `subagent-driven-development` | **Implementer** | `fixer` | Fast implementation specialist — receives complete spec + context, executes code changes, tests, and commits |
+| `subagent-driven-development` | **Implementer** | `worker` | Fast implementation specialist — receives complete spec + context, executes code changes, tests, and commits |
 | `subagent-driven-development` | **Spec Reviewer** | `oracle` | Strategic technical advisor verifying spec compliance — checks implementation matches requirements exactly (nothing more, nothing less) |
 | `subagent-driven-development` | **Code Quality Reviewer** | `reviewer` | Code review specialist ensuring quality, test coverage, architecture, and maintainability |
 | `requesting-code-review` | **Code Reviewer** | `reviewer` | Senior code reviewer verifying completed work against plan and quality standards before merge |
-| `dispatching-parallel-agents` | **Parallel Investigator** | *(varies by domain)* | Dispatch appropriate agent per independent problem domain (scout for recon, fixer for fixes, oracle for strategy) |
+| `dispatching-parallel-agents` | **Parallel Investigator** | *(varies by domain)* | Dispatch appropriate agent per independent problem domain (scout for recon, worker for fixes, oracle for strategy) |
 
 ### General Workflow Agent Mapping
 
@@ -28,10 +28,10 @@ Maps sub-agent roles defined in project-local superpowers skills (`.agents/skill
 | **Researcher** | `librarian` | External documentation lookup, library research, GitHub examples |
 | **Architect / Strategist** | `oracle` | Architecture decisions, complex debugging, simplification, engineering guidance (read-only) |
 | **Reviewer** | `reviewer` | Code review, quality/security analysis (read-only bash: git diff/log/show) |
-| **Fixer** | `fixer` | Execute code changes from task spec — no research, no delegation, fast implementation |
+| **Worker** | `worker` | Execute code changes from task spec — no research, no delegation, fast implementation |
 
 ### Quick Reference by Skill
 
-- **`subagent-driven-development`**: main agent (plan) → `scout` (recon) → `fixer` (implement) → `oracle` (spec review) → `reviewer` (quality review)
+- **`subagent-driven-development`**: main agent (plan) → `scout` (recon) → `worker` (implement) → `oracle` (spec review) → `reviewer` (quality review)
 - **`requesting-code-review`**: `reviewer` to review git range against plan
-- **`dispatching-parallel-agents`**: One agent per independent domain; pick from `scout`, `fixer`, `oracle`, `reviewer` as appropriate
+- **`dispatching-parallel-agents`**: One agent per independent domain; pick from `scout`, `worker`, `oracle`, `reviewer` as appropriate
