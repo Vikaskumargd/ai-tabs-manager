@@ -33,6 +33,18 @@ const els = {
   statusDot: document.getElementById('statusDot'),
   pulseRings: document.querySelectorAll('.pulse-ring'),
   accordionHistory: document.getElementById('accordionHistory'),
+  focusHero: document.getElementById('focusHero'),
+  cleanupHero: document.getElementById('cleanupHero'),
+  focusLabel: document.getElementById('focusLabel'),
+  focusGoal: document.getElementById('focusGoal'),
+  focusStats: document.getElementById('focusStats'),
+  focusDot: document.getElementById('focusDot'),
+  stopFocus: document.getElementById('stopFocus'),
+  focusGoalInput: document.getElementById('focusGoalInput'),
+  focusDelay: document.getElementById('focusDelay'),
+  startFocus: document.getElementById('startFocus'),
+  focusStatus: document.getElementById('focusStatus'),
+  accordionFocus: document.getElementById('accordionFocus'),
 };
 
 // Bind Toggle Switch Directly:
@@ -82,6 +94,39 @@ els.save.addEventListener('click', async () => {
   els.settingsStatus.textContent = ok ? 'Saved.' : `Save failed: ${error}`;
 });
 
+function focusStartEnabled() {
+  const goal = els.focusGoalInput.value.trim();
+  if (!goal) { els.focusStatus.textContent = 'Describe what you\'re working on first.'; return false; }
+  if (!els.apiKey.value || !els.model.value) { els.focusStatus.textContent = 'Configure AI Engine below first.'; return false; }
+  els.focusStatus.textContent = '';
+  return true;
+}
+els.focusGoalInput.addEventListener('input', () => { els.startFocus.disabled = !focusStartEnabled(); });
+els.apiKey.addEventListener('input', () => { els.startFocus.disabled = !focusStartEnabled(); });
+els.model.addEventListener('change', () => { els.startFocus.disabled = !focusStartEnabled(); });
+
+els.startFocus.addEventListener('click', async () => {
+  els.startFocus.disabled = true;
+  els.startFocus.textContent = 'Starting…';
+  const goal = els.focusGoalInput.value.trim();
+  const delaySeconds = Math.max(10, Math.min(300, parseInt(els.focusDelay.value, 10) || 30));
+  // persist the delay preference so the next open pre-fills (mirrors Cleanup Save semantics, but
+  // we persist it here on Start as the spec mandates the next open remembers it)
+  const saveRes = await send({ type: 'save-settings', payload: { focusDelaySeconds: delaySeconds } });
+  if (!saveRes?.ok) { els.focusStatus.textContent = `Save failed: ${saveRes?.error}`; els.startFocus.disabled = false; els.startFocus.textContent = 'Start Focus'; return; }
+  const res = await send({ type: 'focus-start', payload: { goal, delaySeconds } });
+  if (!res?.ok) { els.focusStatus.textContent = `Failed: ${res?.error}`; els.startFocus.disabled = false; els.startFocus.textContent = 'Start Focus'; return; }
+  els.startFocus.textContent = 'Start Focus';
+  await refreshStatus();
+});
+
+els.stopFocus.addEventListener('click', async () => {
+  els.stopFocus.disabled = true;
+  await send({ type: 'focus-stop' });
+  els.stopFocus.disabled = false;
+  await refreshStatus();
+});
+
 els.refreshModels.addEventListener('click', async () => {
   els.settingsStatus.textContent = 'Refreshing models…';
   const { ok, models, error } = await send({ type: 'refresh-models', apiKey: els.apiKey.value });
@@ -124,11 +169,27 @@ async function updateSettingsUI(settings) {
   els.whitelist.value = (settings.whitelistHosts || []).join('\n');
   els.blacklist.value = (settings.blacklistHosts || []).join('\n');
   await populateModelDropdown(settings);
+  els.focusDelay.value = settings.focusDelaySeconds ?? 30;
+  els.startFocus.disabled = !focusStartEnabled();
 }
 
-function updateStatusUI(settings, history) {
+async function updateStatusUI(settings, history, focusSession) {
   if (!settings) return;
-  els.auto.checked = settings.autoCleanup; // Sync the main slider input
+  els.auto.checked = settings.autoCleanup;
+
+  if (focusSession?.active) {
+    els.focusHero.hidden = false;
+    els.cleanupHero.hidden = true;
+    els.focusLabel.textContent = 'FOCUSED';
+    els.focusGoal.textContent = focusSession.goal || '';
+    const pending = focusSession.pendingTabIds?.length ?? 0;
+    els.focusStats.textContent = `Tabs closed this session: ${focusSession.closedCount ?? 0}\u00A0\u00A0·\u00A0\u00A0Delay: ${focusSession.delaySeconds}s · ${pending} pending`;
+    els.focusDot.className = 'status-dot-large dot--focus';
+    return;
+  }
+
+  els.focusHero.hidden = true;
+  els.cleanupHero.hidden = false;
 
   // Update status dot indicators
   if (settings.autoCleanup) {
@@ -157,6 +218,13 @@ function updateHistoryUI(history) {
   for (const s of [...(history || [])].reverse()) {
     const li = document.createElement('li');
     const time = new Date(s.timestamp).toLocaleString();
+    if (s.source === 'focus') {
+      li.className = 'focus-session';
+      const dur = s.endedAt && s.startedAt ? ` · ${Math.round((s.endedAt - s.startedAt) / 60000)}m` : '';
+      li.innerHTML = `<div><strong>${time}</strong> — Focus${dur}</div><div class="muted">Closed ${s.closedCount} off-focus tab(s)</div><div class="muted">Goal: ${escapeHtml(s.goal || '')}</div>`;
+      els.historyList.appendChild(li);
+      continue;
+    }
     li.innerHTML = `<div><strong>${time}</strong> — closed ${s.closedCount}</div>`;
     if (s.closedTabs?.length) {
       const det = document.createElement('details');
@@ -184,9 +252,9 @@ async function loadSettings() {
 }
 
 async function refreshStatus() {
-  const { ok, settings, history } = await send({ type: 'get-status' });
+  const { ok, settings, history, focusSession } = await send({ type: 'get-status' });
   if (!ok) return;
-  updateStatusUI(settings, history);
+  updateStatusUI(settings, history, focusSession);
 }
 
 async function refreshHistory() {
@@ -201,12 +269,24 @@ function escapeHtml(s) {
 
 // Load and refresh everything on launch
 async function init() {
-  const { ok, settings, history } = await send({ type: 'get-status' });
+  const { ok, settings, history, focusSession } = await send({ type: 'get-status' });
   if (!ok) return;
   await updateSettingsUI(settings);
-  updateStatusUI(settings, history);
+  updateStatusUI(settings, history, focusSession);
   if (els.accordionHistory.open) {
     updateHistoryUI(history);
   }
+  // Live focus stat updates while popup is open.
+  chrome.storage.onChanged.addListener(storageOnChanged);
+  window.addEventListener('unload', () => chrome.storage.onChanged.removeListener(storageOnChanged));
 }
+
+function storageOnChanged(changes, areaName) {
+  if (areaName !== 'local' || !changes.settings) return;
+  const oldFocus = changes.settings.oldValue?.focusSession;
+  const newFocus = changes.settings.newValue?.focusSession;
+  if (oldFocus === newFocus) return;
+  refreshStatus();
+}
+
 init();

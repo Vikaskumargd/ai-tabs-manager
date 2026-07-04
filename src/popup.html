@@ -16,16 +16,34 @@
   <main class="dashboard">
     <!-- Live Status Hero Block -->
     <section class="status-hero">
-      <div class="pulse-ring-container">
-        <div class="pulse-ring ring-1"></div>
-        <div class="pulse-ring ring-2"></div>
-        <div class="status-dot-large" id="statusDot"></div>
+      <!-- Focus hero (shown only when Focus Mode active) -->
+      <div class="focus-hero" id="focusHero" hidden>
+        <div class="pulse-ring-container">
+          <div class="pulse-ring ring-1 focus"></div>
+          <div class="pulse-ring ring-2 focus"></div>
+          <div class="status-dot-large" id="focusDot"></div>
+        </div>
+        <div class="status-info">
+          <h2 id="focusLabel">FOCUSED</h2>
+          <p id="focusGoal" class="focus-goal muted"></p>
+          <p id="focusStats" class="muted focus-stats"></p>
+        </div>
+        <button id="stopFocus" class="btn-stop">Stop Focus</button>
       </div>
-      <div class="status-info">
-        <h2 id="nextCheck">Loading status...</h2>
-        <p id="lastCleanup" class="muted">Checking last cleanup details...</p>
+
+      <!-- Cleanup hero (default) -->
+      <div class="cleanup-hero" id="cleanupHero">
+        <div class="pulse-ring-container">
+          <div class="pulse-ring ring-1"></div>
+          <div class="pulse-ring ring-2"></div>
+          <div class="status-dot-large" id="statusDot"></div>
+        </div>
+        <div class="status-info">
+          <h2 id="nextCheck">Loading status...</h2>
+          <p id="lastCleanup" class="muted">Checking last cleanup details...</p>
+        </div>
+        <button id="runNow" class="btn-primary">Clean Up Inactive Tabs Now</button>
       </div>
-      <button id="runNow" class="btn-primary">Clean Up Inactive Tabs Now</button>
     </section>
 
     <!-- Collapsible Accordion sections -->
@@ -100,6 +118,28 @@
             <button id="clearHistory" class="btn-ghost">Clear History</button>
           </div>
           <ol id="historyList" class="history-list"></ol>
+        </div>
+      </details>
+
+      <!-- Section 4: Focus Mode -->
+      <details class="accordion-item" id="accordionFocus">
+        <summary class="accordion-header">
+          <span>Start Focus Mode</span>
+          <span class="accordion-arrow" aria-hidden="true"></span>
+        </summary>
+        <div class="accordion-content">
+          <div class="form-group">
+            <label for="focusGoalInput">What are you working on?</label>
+            <textarea id="focusGoalInput" rows="3" placeholder="Debugging the auth flow in the payments service…"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="focusDelay">Delay before auto-close (seconds)</label>
+            <input id="focusDelay" type="number" min="10" max="300" step="1">
+          </div>
+          <div class="form-actions">
+            <span id="focusStatus" class="status-text" aria-live="polite"></span>
+            <button id="startFocus" class="btn-save" disabled>Start Focus</button>
+          </div>
         </div>
       </details>
     </div>
