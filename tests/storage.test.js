@@ -14,6 +14,8 @@ const DEFAULTS = {
   model: '',
   whitelistHosts: [],
   blacklistHosts: [],
+  focusDelaySeconds: 30,
+  focusSession: null,
 };
 
 describe('storage', () => {
@@ -59,5 +61,49 @@ describe('storage', () => {
     expect(all.length).toBe(100);
     expect(all[0].timestamp).toBe(5);
     expect(all[99].timestamp).toBe(104);
+  });
+
+  it('exposes focusDelaySeconds (default 30) and focusSession null through getSettings', async () => {
+    const s = await storage.getSettings();
+    expect(s.focusDelaySeconds).toBe(30);
+    expect(s.focusSession).toBeNull();
+  });
+
+  it('saveFocusSession replaces the whole session object', async () => {
+    await storage.saveFocusSession({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 0, pendingTabIds: [] });
+    const s = await storage.getSettings();
+    expect(s.focusSession).toEqual({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 0, pendingTabIds: [] });
+    // other settings untouched
+    expect(s.thresholdMinutes).toBe(30);
+  });
+
+  it('updateFocusSession shallow-merges a patch into the active session without touching other settings', async () => {
+    await storage.saveFocusSession({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 0, pendingTabIds: [] });
+    await storage.updateFocusSession({ closedCount: 5, pendingTabIds: [7] });
+    const s = await storage.getSettings();
+    expect(s.focusSession.closedCount).toBe(5);
+    expect(s.focusSession.pendingTabIds).toEqual([7]);
+    expect(s.focusSession.goal).toBe('g');          // untouched field
+    expect(s.thresholdMinutes).toBe(30);            // untouched sibling setting
+  });
+
+  it('updateFocusSession is a no-op when no session is active', async () => {
+    await storage.updateFocusSession({ closedCount: 1 });
+    const s = await storage.getSettings();
+    expect(s.focusSession).toBeNull();
+  });
+
+  it('clearFocusSession nulls the session and preserves other settings', async () => {
+    await storage.saveFocusSession({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 1, pendingTabIds: [] });
+    await storage.clearFocusSession();
+    const s = await storage.getSettings();
+    expect(s.focusSession).toBeNull();
+    expect(s.thresholdMinutes).toBe(30);
+  });
+
+  it('saveSettings persists focusDelaySeconds for next popup open', async () => {
+    await storage.saveSettings({ focusDelaySeconds: 60 });
+    const s = await storage.getSettings();
+    expect(s.focusDelaySeconds).toBe(60);
   });
 });

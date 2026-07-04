@@ -9,6 +9,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   model: '',
   whitelistHosts: [],
   blacklistHosts: [],
+  focusDelaySeconds: 30,
+  focusSession: null,   // active focus session object, or null when off
 });
 
 const KEYS = {
@@ -89,4 +91,26 @@ export async function appendSession(session) {
 
 export async function clearHistory() {
   await chrome.storage.local.set({ [KEYS.history]: [] });
+}
+
+export async function getFocusSession() {
+  const settings = await getSettings();
+  return settings.focusSession;
+}
+
+export async function saveFocusSession(session) {
+  await saveSettings({ focusSession: session });
+  return session;
+}
+
+export async function updateFocusSession(patch) {
+  const session = await getFocusSession();
+  if (!session) return null;
+  const next = { ...session, ...patch };
+  await saveSettings({ focusSession: next });
+  return next;
+}
+
+export async function clearFocusSession() {
+  await saveSettings({ focusSession: null });
 }
