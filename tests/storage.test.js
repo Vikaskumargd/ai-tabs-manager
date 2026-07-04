@@ -18,6 +18,18 @@ const DEFAULTS = {
   focusSession: null,
 };
 
+function makeFocusSession(over = {}) {
+  return {
+    active: true,
+    goal: 'g',
+    startedAt: 1,
+    delaySeconds: 30,
+    closedCount: 0,
+    pendingTabIds: [],
+    ...over,
+  };
+}
+
 describe('storage', () => {
   beforeEach(async () => { await chrome.storage.local.clear?.(); });
 
@@ -70,7 +82,7 @@ describe('storage', () => {
   });
 
   it('saveFocusSession replaces the whole session object', async () => {
-    await storage.saveFocusSession({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 0, pendingTabIds: [] });
+    await storage.saveFocusSession(makeFocusSession());
     const s = await storage.getSettings();
     expect(s.focusSession).toEqual({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 0, pendingTabIds: [] });
     // other settings untouched
@@ -78,7 +90,7 @@ describe('storage', () => {
   });
 
   it('updateFocusSession shallow-merges a patch into the active session without touching other settings', async () => {
-    await storage.saveFocusSession({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 0, pendingTabIds: [] });
+    await storage.saveFocusSession(makeFocusSession());
     await storage.updateFocusSession({ closedCount: 5, pendingTabIds: [7] });
     const s = await storage.getSettings();
     expect(s.focusSession.closedCount).toBe(5);
@@ -94,7 +106,7 @@ describe('storage', () => {
   });
 
   it('clearFocusSession nulls the session and preserves other settings', async () => {
-    await storage.saveFocusSession({ active: true, goal: 'g', startedAt: 1, delaySeconds: 30, closedCount: 1, pendingTabIds: [] });
+    await storage.saveFocusSession(makeFocusSession({ closedCount: 1 }));
     await storage.clearFocusSession();
     const s = await storage.getSettings();
     expect(s.focusSession).toBeNull();
@@ -105,5 +117,22 @@ describe('storage', () => {
     await storage.saveSettings({ focusDelaySeconds: 60 });
     const s = await storage.getSettings();
     expect(s.focusDelaySeconds).toBe(60);
+  });
+
+  it('updateFocusSession ignores keys outside the known session schema', async () => {
+    await storage.saveFocusSession(makeFocusSession());
+    await storage.updateFocusSession({ closedCount: 9, evilKey: 'should-not-appear' });
+    const s = await storage.getSettings();
+    expect(s.focusSession.closedCount).toBe(9);
+    expect('evilKey' in s.focusSession).toBe(false);
+  });
+
+  it('updateFocusSession is a no-op when patch is null or undefined', async () => {
+    await storage.saveFocusSession(makeFocusSession());
+    await storage.updateFocusSession(null);
+    await storage.updateFocusSession(undefined);
+    const s = await storage.getSettings();
+    expect(s.focusSession.closedCount).toBe(0);  // unchanged
+    expect(s.focusSession.goal).toBe('g');       // unchanged
   });
 });

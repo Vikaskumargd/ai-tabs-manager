@@ -1,6 +1,8 @@
 // Thin wrappers around chrome.storage.local. All settings/history reads
 // fall back to defaults so callers never have to null-check.
 
+const FOCUS_SESSION_KEYS = Object.freeze(['active', 'goal', 'startedAt', 'delaySeconds', 'closedCount', 'pendingTabIds']);
+
 const DEFAULT_SETTINGS = Object.freeze({
   thresholdMinutes: 30,
   checkIntervalMinutes: 15,
@@ -106,7 +108,11 @@ export async function saveFocusSession(session) {
 export async function updateFocusSession(patch) {
   const session = await getFocusSession();
   if (!session) return null;
-  const next = { ...session, ...patch };
+  if (!patch || typeof patch !== 'object') return session;
+  const next = { ...session };
+  for (const key of FOCUS_SESSION_KEYS) {
+    if (key in patch) next[key] = patch[key];
+  }
   await saveSettings({ focusSession: next });
   return next;
 }
