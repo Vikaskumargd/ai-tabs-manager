@@ -6,20 +6,30 @@ import * as tabState from './tab-state.js';
 import * as ai from './ai-client.js';
 import * as cleanup from './cleanup-engine.js';
 import * as notif from './notifications.js';
+import * as focus from './focus-mode.js';
 
 const ALARM_CLEANUP = 'aitm-cleanup';
 const ALARM_BADGE_CLEAR = 'aitm-badge-clear';
 const BADGE_CLEAR_DELAY_MIN = 1;
+
+const focusController = focus.createFocusController({
+  chrome,
+  storage,
+  ai: { getFocusDecision: ai.getFocusDecision, createProvider: ai.createProvider },
+  notif,
+});
 
 // ---- One-time setup ----
 chrome.runtime.onInstalled.addListener(async () => {
   await storage.getSettings(); // ensures defaults exist
   await ensureContextMenu();
   await scheduleCleanupAlarm();
+  await focusController.rebuildOnStartup();
 });
 
 chrome.runtime.onStartup.addListener(async () => {
   await scheduleCleanupAlarm();
+  await focusController.rebuildOnStartup();
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -46,7 +56,14 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (settings.autoCleanup) await runAndReport('alarm');
   } else if (alarm.name === ALARM_BADGE_CLEAR) {
     await notif.clearBadge();
+  } else if (focus.isFocusAlarmName(alarm.name)) {
+    const tabId = focus.tabIdFromAlarmName(alarm.name);
+    if (tabId != null) await focusController.evaluateTab({ tabId });
   }
+});
+
+chrome.notifications.onButtonClicked.addListener(async (notifId, buttonIndex) => {
+  await focus.handleRestoreButton(notifId, buttonIndex, { chrome });
 });
 
 chrome.tabs.onActivated.addListener(({ tabId }) => {
@@ -71,7 +88,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'get-status': {
           const settings = await storage.getSettings();
           const history  = await storage.getAllSessions();
-          return sendResponse({ ok: true, settings, history });
+          const focusSession = await storage.getFocusSession();
+          return sendResponse({ ok: true, settings, history, focusSession });
         }
         case 'save-settings': {
           const merged = await storage.saveSettings(message.payload);
@@ -90,6 +108,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'run-manual-cleanup': {
           const result = await runAndReport('manual');
           return sendResponse({ ok: true, result });
+        }
+        case 'focus-start': {
+          const { goal, delaySeconds } = message.payload ?? {};
+          if (!goal || !String(goal).trim()) return sendResponse({ ok: false, error: 'goal required' });
+          await focusController.startFocus({ goal: String(goal).trim(), delaySeconds: Math.max(10, Math.min(300, Number(delaySeconds) || 30)) });
+          return sendResponse({ ok: true, focusSession: await storage.getFocusSession() });
+        }
+        case 'focus-stop': {
+          await focusController.stopFocus();
+          return sendResponse({ ok: true });
         }
         case 'clear-history': {
           await storage.clearHistory();
