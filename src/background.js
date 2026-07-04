@@ -109,10 +109,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           const result = await runAndReport('manual');
           return sendResponse({ ok: true, result });
         }
+        // Focus Mode
         case 'focus-start': {
           const { goal, delaySeconds } = message.payload ?? {};
-          if (!goal || !String(goal).trim()) return sendResponse({ ok: false, error: 'goal required' });
-          await focusController.startFocus({ goal: String(goal).trim(), delaySeconds: Math.max(10, Math.min(300, Number(delaySeconds) || 30)) });
+          const trimmed = String(goal ?? '').trim();
+          if (!trimmed) return sendResponse({ ok: false, error: 'goal required' });
+          // Cap the goal length to bound storage and AI-prompt size. 500 chars is
+          // enough for a detailed focus goal and prevents accidental/malicious
+          // multi-MB strings from being persisted and forwarded to the LLM.
+          if (trimmed.length > 500) return sendResponse({ ok: false, error: 'goal too long (max 500 characters)' });
+          await focusController.startFocus({ goal: trimmed, delaySeconds: Math.max(10, Math.min(300, Number(delaySeconds) || 30)) });
           return sendResponse({ ok: true, focusSession: await storage.getFocusSession() });
         }
         case 'focus-stop': {

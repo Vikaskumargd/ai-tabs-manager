@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createChromeMock } from './_chrome-mock.js';
+import * as storage from '../src/storage.js';
 
 // We must set globalThis.chrome BEFORE importing background.js, then import it
 // once (module evaluation registers listeners synchronously).
@@ -52,12 +53,11 @@ describe('background focus wiring', () => {
       handler({ type:'focus-start', payload:{ goal:'g', delaySeconds:30 } }, sender, (r)=>{ resp=r; resolve(); });
     });
     expect(resp.ok).toBe(true);
-    const { settings } = await (async () => { const s=await import('../src/storage.js'); return { settings: await s.getSettings() }; })();
+    const { settings } = await (async () => ({ settings: await storage.getSettings() }))();
     expect(settings.focusSession?.active).toBe(true);
   });
 
   it('routes focus-stop via onMessage, clearing the session and appending a source:focus history row', async () => {
-    const storage = await import('../src/storage.js');
     await storage.saveFocusSession({ active:true, goal:'g', startedAt:1, delaySeconds:30, closedCount:3, pendingTabIds:[] });
     const handler = chrome.runtime.onMessage._l[0];
     let resp;
@@ -71,7 +71,6 @@ describe('background focus wiring', () => {
   });
 
   it('get-status returns focusSession too', async () => {
-    const storage = await import('../src/storage.js');
     await storage.saveFocusSession({ active:true, goal:'g', startedAt:1, delaySeconds:30, closedCount:0, pendingTabIds:[] });
     const handler = chrome.runtime.onMessage._l[0];
     let resp;
@@ -89,11 +88,33 @@ describe('background focus wiring', () => {
   });
 
   it('onStartup rebuilds badge/icon for an active session', async () => {
-    const storage = await import('../src/storage.js');
     await storage.saveFocusSession({ active:true, goal:'g', startedAt:1, delaySeconds:30, closedCount:0, pendingTabIds:[50] });
     chrome.tabs._store.set(50, { id:50, windowId:1, url:'https://x.com' });
     for (const fn of chrome.runtime.onStartup._l) await fn();
     expect(chrome.action.badge.text).toBe('F');
     expect(await chrome.alarms.get('aitm-focus-50')).toBeTruthy();
+  });
+
+  it('focus-start rejects goals longer than 500 characters', async () => {
+    const handler = chrome.runtime.onMessage._l[0];
+    const longGoal = 'a'.repeat(501);
+    let resp;
+    await new Promise((resolve) => {
+      handler({ type:'focus-start', payload:{ goal: longGoal, delaySeconds:30 } }, {}, (r)=>{ resp=r; resolve(); });
+    });
+    expect(resp.ok).toBe(false);
+    expect(resp.error).toMatch(/too long/i);
+    // session should NOT have been created
+    expect(await storage.getFocusSession()).toBeNull();
+  });
+
+  it('focus-start accepts goals up to 500 characters', async () => {
+    const handler = chrome.runtime.onMessage._l[0];
+    const goal = 'a'.repeat(500);
+    let resp;
+    await new Promise((resolve) => {
+      handler({ type:'focus-start', payload:{ goal, delaySeconds:30 } }, {}, (r)=>{ resp=r; resolve(); });
+    });
+    expect(resp.ok).toBe(true);
   });
 });

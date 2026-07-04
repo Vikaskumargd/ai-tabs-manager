@@ -318,4 +318,18 @@ describe('focus-mode', () => {
     expect(s.closedCount).toBe(2);
     expect(s.pendingTabIds).toEqual([]);
   });
+
+  it('handleRestoreButton rejects URLs with disallowed schemes (e.g. javascript:)', async () => {
+    const chrome = makeChrome();
+    globalThis.chrome = chrome;
+    const notifId = 'aitm-focus-restore-78-1';
+    await chrome.storage.session.set({ [notifId]: { url: 'javascript:alert(1)' } });
+    await handleRestoreButton(notifId, 0, { chrome });
+    // No tab should be created
+    expect(chrome.tabs._store.size).toBe(0);
+    // But the notif should still be cleared and the stash removed
+    expect(chrome.notifications.calls.some(c => c.clear === notifId)).toBe(true);
+    const stash = await chrome.storage.session.get(notifId);
+    expect(stash[notifId]).toBeUndefined();
+  });
 });

@@ -224,11 +224,26 @@ export function createFocusController({ chrome, storage, ai, notif }) {
 // listener (registered synchronously in background.js so it survives SW
 // suspension). Reads the stashed URL from chrome.storage.session — no
 // in-memory state required.
+const RESTORE_URL_ALLOWLIST = new Set(['http:', 'https:', 'file:', 'chrome:', 'about:']);
+
 export async function handleRestoreButton(notifId, buttonIndex, { chrome }) {
   if (!notifId.startsWith(`${FOCUS_ALARM_PREFIX}restore-`) || buttonIndex !== 0) return;
   const stash = await chrome.storage.session.get(notifId);
-  const url = stash?.[notifId]?.url;
-  if (url) { try { await chrome.tabs.create({ url, active: true }); } catch (err) { console.error('focus restore create failed', err); } }
+  const rawUrl = stash?.[notifId]?.url;
+  // Defense-in-depth: only allow http/https/file/chrome/about schemes. MV3 also
+  // blocks javascript: in tabs.create, but a compromised session-storage write
+  // could try to inject data: URLs that some Chrome versions handle unsafely.
+  let safeUrl = null;
+  if (rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      if (RESTORE_URL_ALLOWLIST.has(u.protocol)) safeUrl = rawUrl;
+    } catch { /* invalid URL — ignore */ }
+  }
+  if (safeUrl) {
+    try { await chrome.tabs.create({ url: safeUrl, active: true }); }
+    catch (err) { console.error('focus restore create failed', err); }
+  }
   try { await chrome.notifications.clear(notifId); } catch { /* ignore */ }
   try { await chrome.storage.session.remove(notifId); } catch { /* ignore */ }
 }
