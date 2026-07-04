@@ -187,8 +187,13 @@ async function updateStatusUI(settings, history, focusSession) {
     const pending = focusSession.pendingTabIds?.length ?? 0;
     els.focusStats.textContent = `Tabs closed this session: ${focusSession.closedCount ?? 0}\u00A0\u00A0·\u00A0\u00A0Delay: ${focusSession.delaySeconds}s · ${pending} pending`;
     els.focusDot.className = 'status-dot-large dot--focus';
-    // Animate the focus hero pulse rings
-    document.querySelectorAll('.focus-hero .pulse-ring').forEach(r => r.className = 'pulse-ring focus active');
+    // Animate the focus hero pulse rings. Use classList so the markup's
+    // `ring-1`/`ring-2` classes (which set the staggered animation-delay) are
+    // preserved.
+    document.querySelectorAll('.focus-hero .pulse-ring').forEach(r => {
+      r.classList.remove('inactive');
+      r.classList.add('focus', 'active');
+    });
     return;
   }
 
@@ -288,9 +293,12 @@ async function init() {
 function focusSessionEqual(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
-  // Compare only the fields that affect the rendered UI; ignore internal
-  // bookkeeping like pendingTabIds (changes frequently but isn't shown in
-  // the hero until close) and startedAt (immutable post-start).
+  // Compare only the fields that materially affect the rendered UI. We
+  // intentionally ignore pendingTabIds (changes too often to make equality
+  // useful) and startedAt (immutable post-start, so no equality gain).
+  // The popup's focus-stats line still updates via the service worker's
+  // own storage writes, which re-emit a different `closedCount` or
+  // `goal` change event when the count actually moves.
   if (a.active !== b.active) return false;
   if (a.goal !== b.goal) return false;
   if (a.delaySeconds !== b.delaySeconds) return false;

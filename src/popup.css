@@ -19,6 +19,7 @@
   --accent-amber: #F59E0B;
   --accent-amber-dark: #D97706;
   --accent-amber-glow: rgba(245, 158, 11, 0.35);
+  --accent-amber-glow-strong: rgba(245, 158, 11, 0.6);
 }
 
 * {
@@ -543,7 +544,7 @@ textarea {
 
 .btn-stop:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.5);
+  box-shadow: 0 6px 16px var(--accent-amber-glow-strong);
 }
 
 .btn-stop:active {
@@ -570,7 +571,7 @@ textarea {
 .status-dot-large.dot--focus,
 #focusDot {
   background: var(--accent-amber);
-  box-shadow: 0 0 16px rgba(245, 158, 11, 0.6);
+  box-shadow: 0 0 16px var(--accent-amber-glow-strong);
 }
 
 .focus-goal {
