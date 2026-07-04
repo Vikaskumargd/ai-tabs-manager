@@ -139,4 +139,23 @@ describe('ai-client.getFocusDecision', () => {
       delaySeconds: 30,
     })).rejects.toThrow();
   });
+
+  it('throws on Zod schema validation failure (verdict outside enum)', async () => {
+    const model = new MockLanguageModelV3({
+      doGenerate: async () => ({
+        content: [{ type: 'text', text: JSON.stringify({ verdict: 'maybe', reason: 'unsure' }) }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: {
+          inputTokens:  { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+        warnings: [],
+      }),
+    });
+    await expect(getFocusDecision({
+      model, goal: 'g',
+      tab: { title: 't', url: 'https://x.com', hostname: 'x.com', activeRightNow: false },
+      delaySeconds: 30,
+    })).rejects.toThrow();
+  });
 });

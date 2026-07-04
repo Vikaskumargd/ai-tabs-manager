@@ -70,15 +70,20 @@ const FocusDecisionSchema = z.object({
   reason: z.string().min(1),
 });
 
+function sanitizeForPrompt(s) {
+  if (s == null) return '';
+  return String(s).replace(/"/g, "'").replace(/`/g, "'");
+}
+
 export function buildFocusPrompt(goal, tab, delaySeconds) {
   return [
     'You help a user stay focused on a single task by deciding whether a',
     'newly-opened browser tab is relevant to their current goal.',
     '',
     `The user's current focus goal is:`,
-    `"${goal ?? ''}"`,
+    `"${sanitizeForPrompt(goal)}"`,
     '',
-    `A new tab was opened ${delaySeconds} seconds ago and is still open.`,
+    `A new tab was opened ${Number.isFinite(delaySeconds) ? delaySeconds : 0} seconds ago and is still open.`,
     'Decide if it supports the focus goal.',
     '',
     'Prefer to KEEP tabs that are directly useful for the goal: relevant',
@@ -91,9 +96,9 @@ export function buildFocusPrompt(goal, tab, delaySeconds) {
     'Return a JSON object: { "verdict": "keep" | "close", "reason": "<brief>" }',
     '',
     'New tab:',
-    `- title: ${tab?.title ?? ''}`,
-    `- url: ${tab?.url ?? ''}`,
-    `- hostname: ${tab?.hostname ?? ''}`,
+    `- title: ${sanitizeForPrompt(tab?.title)}`,
+    `- url: ${sanitizeForPrompt(tab?.url)}`,
+    `- hostname: ${sanitizeForPrompt(tab?.hostname)}`,
     `- activeRightNow: ${tab?.activeRightNow === true ? 'true' : 'false'}`,
   ].join('\n');
 }
